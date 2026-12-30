@@ -42,6 +42,7 @@
   <button id="tab-ids" aria-pressed="true">By ID</button>
   <button id="tab-trace" aria-pressed="false">Trace</button>
   <button id="tab-car" aria-pressed="false">Car data</button>
+  <button id="tab-settings" aria-pressed="false">Settings</button>
   <span id="traffic-tools">
   <label>Filter IDs <input id="filter" placeholder="e.g. 7E, 1A0" spellcheck="false"></label>
   <button id="pause" aria-pressed="false">Pause view</button>
@@ -83,6 +84,35 @@
     <table id="fault-list" hidden><thead><tr><th>Fault code</th><th>Type</th><th>Meaning</th></tr></thead><tbody></tbody></table>
     <table id="info-list" hidden><thead><tr><th>Engine control unit</th><th></th></tr></thead><tbody></tbody></table>
   </section>
+  <section id="settings" hidden>
+    <h2>General</h2>
+    <label>Language <select id="set-language"><option value="en">English</option></select></label>
+    <label>Text size <select id="set-textSize"><option value="100">Normal</option><option value="115">Large</option><option value="130">Larger</option><option value="150">Largest</option></select></label>
+    <label class="check"><input type="checkbox" id="set-awake"> Keep the screen on and the PC awake while connected</label>
+
+    <h2>Device</h2>
+    <label>Device at startup <select id="set-device"></select></label>
+    <label class="check"><input type="checkbox" id="set-autoConnect"> Connect when the app opens</label>
+    <label>When the connection is lost <select id="set-reconnect"><option value="0">Do nothing</option><option value="2">Try again every 2 s</option><option value="5">Try again every 5 s</option><option value="10">Try again every 10 s</option><option value="30">Try again every 30 s</option><option value="60">Try again every minute</option></select></label>
+    <p>After reconnecting, live values continue. A recording continues in a new file.</p>
+
+    <h2>After connecting</h2>
+    <label class="check"><input type="checkbox" id="set-autoLive"> Read live values</label>
+    <label class="check"><input type="checkbox" id="set-autoRecord"> Start recording</label>
+
+    <h2>Graphs</h2>
+    <label>Time shown while live <select id="set-graphSeconds"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select></label>
+
+    <h2>Recordings</h2>
+    <div class="line">Folder <span id="set-folder"></span></div>
+    <div class="line"><button id="folder-choose">Choose folder…</button> <button id="folder-standard">Use standard folder</button></div>
+
+    <h2>About</h2>
+    <div class="line">Version <span id="version"></span></div>
+    <div class="line"><button id="settings-reset">Reset settings</button></div>
+    <p id="settings-note" role="status"></p>
+    <p>Changes are saved right away. Bit rate, sample time and your chosen values are remembered from the last time. Listen only always starts on for a CAN adapter.</p>
+  </section>
   <p id="empty">Choose a source and press Connect.</p>
 </main>
 <section id="timeline" aria-label="Timeline" hidden>
@@ -122,5 +152,6 @@
 <footer><span id="status" role="status">Ready</span><span class="gap"></span><span id="counts"></span></footer>
 <script src="app.js"></script>
 <script src="replay.js"></script>
+<script src="settings.js"></script>
 </body>
 </html>

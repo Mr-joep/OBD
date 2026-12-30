@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
-	"golang.org/x/sys/windows"
 
 	"canmon/internal/adapter"
 	"canmon/internal/can"
@@ -24,6 +23,7 @@ type App struct {
 	mu      sync.Mutex
 	cur     *connection
 	session int
+	dirMu   sync.Mutex
 	dir     string // for recordings; empty: the standard folder
 }
 
@@ -55,18 +55,6 @@ var errLocked = errors.New("this function is locked for the current connection")
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
 
 func (a *App) shutdown(context.Context) { a.Stop() }
-
-func (a *App) recordingsDir() (string, error) {
-	if a.dir != "" {
-		return a.dir, nil
-	}
-	docs, err := windows.KnownFolderPath(windows.FOLDERID_Documents, 0)
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(docs, "CAN Monitor")
-	return dir, os.MkdirAll(dir, 0o755)
-}
 
 // Sources lists the connected adapters and the simulated cars.
 func (a *App) Sources() ([]adapter.Info, error) {
@@ -241,7 +229,7 @@ func (a *App) Identify() (out []obd.Item, err error) {
 func (a *App) ChooseRecording() (string, error) {
 	dir, err := a.recordingsDir()
 	if err != nil {
-		return "", err
+		dir = "" // the user can still look elsewhere
 	}
 	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title:            "Open a recording",

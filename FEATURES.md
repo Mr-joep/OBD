@@ -47,7 +47,12 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 
 ### Settings
 
-- Source, bit rate, Graphs and the chosen values are remembered
+- Language (English only for now) and text size
+- Device at startup, and connecting when the app opens
+- Connecting again after the connection is lost, with a chosen interval; live values and the recording continue
+- Reading live values or recording right after connecting
+- Time shown in live graphs, folder for recordings, keeping the PC awake while connected
+- Bit rate, sample time, graphs and chosen values are remembered from the last time
 - Listen only is not remembered: it starts on for a CAN adapter
 
 ### Safety

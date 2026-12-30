@@ -17,12 +17,16 @@ import (
 type ELM struct {
 	port    io.ReadWriteCloser
 	mu      sync.Mutex
+	silent  int  // timeouts in a row
 	stale   bool // an earlier reply may still arrive
 	misses  int  // times that the number of lines did not work
 	noCount bool // does not know the number of expected lines
 	closed  atomic.Bool
 	Version string
 }
+
+// maxSilent is after how many timeouts in a row the adapter counts as gone.
+const maxSilent = 3
 
 var errTimeout = errors.New("the ELM327 does not react")
 
@@ -103,11 +107,15 @@ func (e *ELM) command(cmd string, timeout time.Duration) ([]string, error) {
 		text = append(text, b...)
 		if i := strings.IndexByte(string(text), '>'); i >= 0 {
 			// Some copies send stray zero bytes.
+			e.silent = 0
 			s := strings.ReplaceAll(string(text[:i]), "\x00", "")
 			return strings.FieldsFunc(s, func(r rune) bool { return r == '\r' || r == '\n' }), nil
 		}
 		if time.Now().After(end) || len(text) > 64<<10 {
 			e.stale = true
+			if e.silent++; e.silent >= maxSilent {
+				return nil, fmt.Errorf("%w: %v", ErrLost, errTimeout)
+			}
 			return nil, errTimeout
 		}
 	}

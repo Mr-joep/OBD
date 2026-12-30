@@ -1,0 +1,213 @@
+"use strict";
+// The settings page, starting up, and connecting again by itself.
+// Loaded last: it starts the app.
+
+const DEFAULTS = {
+  language: "en",
+  device: "last", // or the ID of a source
+  deviceName: "",
+  autoConnect: false,
+  autoLive: false,
+  autoRecord: false,
+  reconnect: 5, // seconds between attempts; 0 is off
+  folder: "", // "" is the standard folder
+  awake: true,
+  graphSeconds: 60,
+  textSize: 100, // %
+};
+let settings = { ...DEFAULTS, ...recall("settings", {}) };
+
+function set(key, v) {
+  settings[key] = v;
+  remember("settings", settings);
+  applySettings();
+}
+
+function applySettings() {
+  document.documentElement.lang = settings.language;
+  document.documentElement.style.setProperty("--zoom", settings.textSize / 100);
+  for (const c of charts) {
+    c.dirty = true;
+    if (!c.data) c.q(".x span").textContent = `${settings.graphSeconds} s ago`;
+  }
+  if (!settings.reconnect) cancelReconnect();
+}
+
+// Simple settings: the ID of the control is "set-" plus the name.
+for (const key of ["language", "reconnect", "graphSeconds", "textSize"]) {
+  $("set-" + key).onchange = (e) => set(key, key === "language" ? e.target.value : Number(e.target.value));
+}
+for (const key of ["autoConnect", "autoLive", "autoRecord", "awake"]) {
+  $("set-" + key).onchange = (e) => set(key, e.target.checked);
+}
+$("set-device").onchange = (e) => {
+  settings.deviceName = e.target.selectedOptions[0].dataset.name ?? "";
+  set("device", e.target.value);
+};
+
+function showSettings() {
+  for (const key of ["language", "reconnect", "graphSeconds", "textSize"]) $("set-" + key).value = settings[key];
+  for (const key of ["autoConnect", "autoLive", "autoRecord", "awake"]) $("set-" + key).checked = settings[key];
+  const option = (id, name, text = name) => {
+    const o = new Option(text, id);
+    o.dataset.name = name;
+    return o;
+  };
+  const list = [option("last", "", "The one used last"), ...sources.map((s) => option(s.id, s.name))];
+  if (settings.device !== "last" && !sources.some((s) => s.id === settings.device))
+    list.push(option(settings.device, settings.deviceName, `${settings.deviceName || settings.device} (not found now)`));
+  $("set-device").replaceChildren(...list);
+  $("set-device").value = settings.device;
+}
+
+function settingsNote(text, bad) {
+  $("settings-note").textContent = text;
+  $("settings-note").classList.toggle("bad", !!bad);
+}
+
+// useFolder tells the program where recordings go.
+async function useFolder(dir) {
+  try {
+    $("set-folder").textContent = await api().SetFolder(dir);
+    settingsNote("");
+  } catch (err) {
+    $("set-folder").textContent = dir;
+    settingsNote(String(err), true);
+    status(String(err), true);
+  }
+}
+$("folder-choose").onclick = async () => {
+  if (choosing) return;
+  choosing = true;
+  try {
+    const dir = await api().ChooseFolder();
+    if (dir) { set("folder", dir); await useFolder(dir); }
+  } catch (err) {
+    settingsNote(String(err), true);
+  } finally {
+    choosing = false;
+  }
+};
+$("folder-standard").onclick = () => { set("folder", ""); useFolder(""); };
+
+let resetArmed = 0;
+$("settings-reset").onclick = () => {
+  if (!resetArmed) {
+    $("settings-reset").textContent = "Press again to reset";
+    resetArmed = setTimeout(disarmReset, 4000);
+    return;
+  }
+  disarmReset();
+  settings = { ...DEFAULTS };
+  remember("settings", settings);
+  applySettings();
+  showSettings();
+  useFolder("");
+  settingsNote("All settings on this page are back to the standard. Your chosen live values are kept.");
+};
+function disarmReset() {
+  clearTimeout(resetArmed);
+  resetArmed = 0;
+  $("settings-reset").textContent = "Reset settings";
+}
+
+$("tab-settings").onclick = () => { settingsNote(""); showSettings(); setView("settings"); };
+
+// ---- Connecting ----
+
+// retry = { timer, tries, live, record, why } while the app connects again.
+let retry = null;
+
+function cancelReconnect() {
+  if (!retry) return;
+  clearTimeout(retry.timer);
+  retry = null;
+  status("Stopped trying to connect.");
+  controls();
+}
+
+// connectAgain plans the next attempt. live and record are switched on again
+// after it succeeds.
+function connectAgain(why, live, record) {
+  if (!settings.reconnect) return;
+  retry = { tries: 0, live, record, why };
+  planAttempt();
+}
+
+function planAttempt() {
+  let left = settings.reconnect;
+  const mine = retry;
+  const tick = async () => {
+    if (retry !== mine) return;
+    if (left > 0) {
+      status(`${mine.why} Connecting again in ${left} s${mine.tries ? ` (tried ${mine.tries}×)` : ""}.`, true);
+      left--;
+      mine.timer = setTimeout(tick, 1000);
+      return;
+    }
+    mine.tries++;
+    const error = await connect();
+    if (retry !== mine) { // cancelled during the attempt
+      if (!error && running) api().Stop();
+      return;
+    }
+    if (!error) {
+      retry = null;
+      controls();
+      afterConnect(mine.live, mine.record);
+      return;
+    }
+    mine.why = `${error}.`;
+    planAttempt();
+  };
+  controls();
+  tick();
+}
+
+// connect uses the chosen source. It returns an error text, or "".
+function connect() {
+  const s = selected();
+  if (!s) return Promise.resolve("No device found");
+  return begin(() => api().StartLive(s.id, Number($("bitrate").value), $("listen").checked), `Connected: ${s.name}.`);
+}
+
+// afterConnect does what the settings ask for.
+async function afterConnect(live = false, recordToo = false) {
+  const s = session;
+  const here = () => running && s === session;
+  if (settings.autoRecord || recordToo) await startRecording();
+  if (!here() || !rights.requests) return;
+  for (;;) {
+    try {
+      await askOffered();
+      break;
+    } catch (err) {
+      if (!here()) return;
+      const again = settings.reconnect && (settings.autoLive || live);
+      carStatus(again ? `${err}. Asking again every ${settings.reconnect} s.` : String(err), true);
+      if (!again) return;
+      await sleep(settings.reconnect * 1000);
+      if (!here()) return;
+    }
+  }
+  if (here() && !polling && (settings.autoLive || live)) poll();
+}
+
+setInterval(() => { if (running && settings.awake) api().StayAwake(); }, 30000);
+
+(async () => {
+  applySettings();
+  api().Version().then((v) => ($("version").textContent = v));
+  await refresh();
+  if (settings.device !== "last") {
+    if (sources.some((s) => s.id === settings.device)) $("source").value = settings.device;
+    sourceChanged();
+  }
+  await useFolder(settings.folder);
+  if (!settings.autoConnect) return;
+  if (settings.device !== "last" && $("source").value !== settings.device)
+    return status(`${settings.deviceName || "The chosen device"} was not found, so the app did not connect.`, true);
+  const error = await connect();
+  if (error) connectAgain(`${error}.`, false, false);
+  else afterConnect();
+})();

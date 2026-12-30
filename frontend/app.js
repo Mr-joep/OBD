@@ -43,10 +43,10 @@ function lock(id, locked, why) {
 
 function controls() {
   const elm = selected()?.kind === "elm327";
-  const free = !running && !busy;
-  $("start").textContent = running ? "Disconnect" : "Connect";
-  $("start").classList.toggle("running", running);
-  $("start").disabled = busy;
+  const free = !running && !busy && !retry;
+  $("start").textContent = retry ? "Stop trying" : running ? "Disconnect" : "Connect";
+  $("start").classList.toggle("running", running || !!retry);
+  $("start").disabled = busy && !retry;
   for (const id of ["source", "refresh", "open", "speed"]) $(id).disabled = !free;
   $("bitrate").disabled = $("listen").disabled = !free || elm;
   if (elm && free) $("listen").checked = false;
@@ -58,7 +58,7 @@ function controls() {
   lock("tab-trace", !now.traffic, noTraffic);
   lock("tab-car", !now.requests, "Locked: turn off Listen only to ask the car for data.");
   for (const id of ["choose", "live", "faults", "identify"]) lock(id, !running || !now.requests, "Press Connect first.");
-  if (!now.traffic && view !== "car") setView("car");
+  if (!now.traffic && (view === "ids" || view === "trace")) setView("car");
   if (!now.requests && view === "car") setView("ids");
 
   const can = running && !recBusy && !playingLog;
@@ -223,7 +223,7 @@ function drawTrace() {
 setInterval(() => {
   if (!dirty || paused) return;
   dirty = false;
-  $("empty").hidden = trace.length > 0 || view === "car";
+  $("empty").hidden = trace.length > 0 || view === "car" || view === "settings";
   $("empty").textContent = running
     ? "Listening, but nothing received yet. Many cars send little on the OBD port until something asks for data."
     : "Choose a source and press Connect.";
@@ -233,7 +233,7 @@ setInterval(() => {
 
 function setView(v) {
   view = v;
-  for (const x of ["ids", "trace", "car"]) {
+  for (const x of ["ids", "trace", "car", "settings"]) {
     $(x).hidden = x !== v;
     $("tab-" + x).setAttribute("aria-pressed", x === v);
   }
@@ -242,12 +242,15 @@ function setView(v) {
   if (v === "ids") drawIds();
   else if (v === "trace") drawTrace();
   paused = p;
-  $("traffic-tools").hidden = v === "car";
-  $("empty").hidden = v === "car" || trace.length > 0;
+  const table = v === "ids" || v === "trace";
+  $("traffic-tools").hidden = !table;
+  $("empty").hidden = !table || trace.length > 0;
 }
 
+// begin starts a session. It returns an error text, or "" if it runs.
 async function begin(call, text, log = false) {
-  if (busy) return;
+  if (busy) return "Busy";
+  let error = "";
   playingLog = log;
   rec = null;
   busy = true;
@@ -265,17 +268,19 @@ async function begin(call, text, log = false) {
       status(text);
     }
   } catch (err) {
-    status(String(err), true);
+    error = String(err);
+    status(error, true);
   }
   busy = false;
   dirty = true;
   controls();
-  if (running && rights.requests) askOffered().catch((err) => { if (running) carStatus(String(err), true); });
+  return error || (running || log ? "" : "The connection was lost right away");
 }
 
 function onEnded(e) {
   lastEnded = e.session;
   if (e.session < session) return;
+  const live = !!polling, recording = !!rec, retryable = e.error && running && !playingLog;
   running = false;
   $("picker").close();
   stopPolling();
@@ -284,6 +289,7 @@ function onEnded(e) {
   const file = e.file ? ` Saved to ${e.file}` : "";
   status(e.error ? `Stopped: ${e.error}.${file}` : `Finished.${file}`, !!e.error);
   controls();
+  if (retryable) connectAgain(`Connection lost: ${e.error}.${file}`, live, recording);
 }
 
 function carStatus(text, bad) {
@@ -465,20 +471,19 @@ function pickAll(on) {
   countPicked();
 }
 
-const WINDOW_S = 60; // seconds in a graph
 
 function newChart(v) {
   const el = document.createElement("div");
   el.className = "chart";
   el.innerHTML = `<h3><b></b><span></span></h3><div class="plot"><span class="y hi"></span><span class="y lo"></span>
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path></path></svg>
-    <button class="none" hidden></button><div class="at" hidden></div><div class="cross" hidden></div><div class="tip" hidden></div></div><div class="x"><span>${WINDOW_S} s ago</span><span>now</span></div>`;
+    <button class="none" hidden></button><div class="at" hidden></div><div class="cross" hidden></div><div class="tip" hidden></div></div><div class="x"><span>${settings.graphSeconds} s ago</span><span>now</span></div>`;
   const q = (x) => el.querySelector(x);
   q("b").textContent = v.warning ? `${v.name} ⚠` : v.name;
   el.title = v.warning;
   const c = { el, q, v, points: [], end: 0, mouse: null };
   q(".plot").onpointermove = (e) => {
-    c.mouse = (e.clientX - q(".plot").getBoundingClientRect().left) / q(".plot").clientWidth;
+    c.mouse = (e.clientX - q(".plot").getBoundingClientRect().left) / q(".plot").getBoundingClientRect().width;
     drawTip(c);
   };
   q(".plot").onpointerleave = () => { c.mouse = null; drawTip(c); };
@@ -486,7 +491,7 @@ function newChart(v) {
   return c;
 }
 
-const chartX = (c, t) => (replay ? (t - replay.from) / (replay.to - replay.from) : 1 - (c.end - t) / (WINDOW_S * 1000));
+const chartX = (c, t) => (replay ? (t - replay.from) / (replay.to - replay.from) : 1 - (c.end - t) / (settings.graphSeconds * 1000));
 
 // scaleOf returns the lowest and highest y of a graph, or null without points.
 function scaleOf(points) {
@@ -514,7 +519,7 @@ function linePath(points, x, scale) {
 function addPoint(c, x) {
   c.end = Date.now();
   c.points.push([c.end, x]);
-  while (c.points[0][0] < c.end - WINDOW_S * 1000) c.points.shift();
+  while (c.points[0][0] < c.end - settings.graphSeconds * 1000) c.points.shift();
   c.dirty = true;
 }
 
@@ -703,6 +708,10 @@ async function refresh() {
   }
   $("source").replaceChildren(...sources.map((s) => new Option(s.name, s.id)));
   if (sources.some((s) => s.id === old)) $("source").value = old;
+  else { // more likely than headphones, which also have a Bluetooth port
+    const likely = sources.find((s) => /obd|elm|v-?link|vgate/i.test(s.name.split("(")[0]));
+    if (likely) $("source").value = likely.id;
+  }
   sourceChanged();
 }
 
@@ -713,10 +722,10 @@ function sourceChanged() {
   controls();
 }
 
-$("start").onclick = () => {
+$("start").onclick = async () => {
+  if (retry) return cancelReconnect();
   if (running) return api().Stop();
-  const name = $("source").selectedOptions[0]?.text;
-  begin(() => api().StartLive($("source").value, Number($("bitrate").value), $("listen").checked), `Connected: ${name}.`);
+  if (!(await connect())) afterConnect();
 };
 let choosing = false; // a second file dialog on top of the first crashes the window library
 $("open").onclick = async () => {
@@ -736,13 +745,14 @@ $("folder").onclick = () => api().ShowRecordings().catch((err) => status(String(
 $("refresh").onclick = refresh;
 $("source").onchange = () => { remember("source", $("source").value); sourceChanged(); };
 $("bitrate").onchange = () => remember("bitrate", $("bitrate").value);
-$("rec-start").onclick = () => record(async () => {
+const startRecording = () => record(async () => {
   const file = await api().StartRecording();
   rec = { file, paused: false, ms: 0, since: performance.now() };
   status(`Recording to ${file}`);
   // An ELM327 only has something to record while live values are read.
   if (!rights.traffic && !polling) poll();
 });
+$("rec-start").onclick = startRecording;
 $("rec-pause").onclick = () => record(async () => {
   await api().PauseRecording(!rec.paused);
   rec.ms = recorded();
@@ -788,4 +798,3 @@ window.runtime.EventsOn("ended", onEnded);
 $("bitrate").value = recall("bitrate", "500000");
 $("graphs").checked = recall("graphs", true);
 $("interval").value = recall("interval", "0");
-refresh();

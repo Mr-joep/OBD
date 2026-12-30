@@ -2,7 +2,9 @@ package obd
 
 import (
 	"bytes"
+	"errors"
 	"testing"
+	"time"
 )
 
 func TestParseELM(t *testing.T) {
@@ -44,4 +46,42 @@ func FuzzParseELM(f *testing.F) {
 		}
 		parseELM(lines)
 	})
+}
+
+// quietPort accepts everything and answers only when told to.
+type quietPort struct{ answer bool }
+
+func (p *quietPort) Read(b []byte) (int, error) {
+	if p.answer {
+		p.answer = false
+		return copy(b, "OK\r>"), nil
+	}
+	time.Sleep(time.Millisecond)
+	return 0, nil
+}
+func (p *quietPort) Write(b []byte) (int, error) { return len(b), nil }
+func (p *quietPort) Close() error                { return nil }
+
+func TestSilentAdapterCountsAsLost(t *testing.T) {
+	p := &quietPort{}
+	e := &ELM{port: p}
+	ask := func() error {
+		e.stale = false // skip the pause
+		_, err := e.command("X", 5*time.Millisecond)
+		return err
+	}
+	for i := 0; i < maxSilent-1; i++ {
+		if err := ask(); err != errTimeout {
+			t.Fatal(err)
+		}
+	}
+	p.answer = true
+	if err := ask(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= maxSilent; i++ {
+		if err := ask(); errors.Is(err, ErrLost) != (i == maxSilent) {
+			t.Errorf("timeout %d: %v", i, err)
+		}
+	}
 }

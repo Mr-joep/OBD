@@ -2,6 +2,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
+body { zoom: var(--zoom, 1); }
 body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 13px "Segoe UI", sans-serif; }
 header, nav, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 footer { border: 0; border-top: 1px solid var(--line); color: var(--dim); }
@@ -81,3 +82,12 @@ dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
 #rec-time { min-width: 5em; color: var(--dim); font-variant-numeric: tabular-nums; }
 .dot { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--bad); }
 #recording.on #rec-time { color: var(--bad); font-weight: 600; }
+#settings { max-width: 640px; padding: 4px 20px 24px; }
+#settings h2 { margin: 20px 0 8px; padding-bottom: 4px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--line); }
+#settings label, #settings .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; color: var(--text); }
+#settings label.check, #settings .line { justify-content: flex-start; }
+#settings select { max-width: 340px; }
+#settings p { margin: 4px 0; color: var(--dim); }
+#settings p.bad { color: var(--bad); }
+#settings #settings-note:not(.bad) { color: var(--accent); }
+#set-folder, #version { color: var(--dim); overflow-wrap: anywhere; }
