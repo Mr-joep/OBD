@@ -13,9 +13,11 @@ What still needs to be added, in order. What already works is in [FEATURES.md](F
 
 ## 1. Test with real hardware
 
-- [ ] ELM327: connect, live values, fault codes, ECU info
+- [x] ELM327: connect and live values (engine idling, 2026-12-30)
+- [x] ELM327: ECU info, and fault codes on a car that has none
+- [ ] ELM327: fault codes on a car that has one
 - [ ] SH-C31G: listen only, then the same car data
-- [ ] Compare the ECU info with OBD11
+- [x] Compare the ECU info with OBD11 (identical, through the ELM327)
 - [ ] Unplug an adapter during a recording and check the file
 - [ ] Check that no messages are lost on a busy bus
 - [ ] Fix what these tests bring up

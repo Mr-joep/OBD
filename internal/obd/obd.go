@@ -182,6 +182,9 @@ func Faults(l Link) ([]Fault, error) {
 		if errors.As(err, &refused) && k.mode != 0x03 {
 			continue // optional in some cars
 		}
+		if k.mode == 0x0A && errors.Is(err, ErrNoAnswer) {
+			continue // cars without permanent codes may stay silent
+		}
 		if err != nil {
 			return nil, err
 		}

@@ -1,6 +1,6 @@
 # Features
 
-Everything under "Supported now" works with the simulated car. **None of it has been tested with a real adapter or car yet.**
+Everything under "Supported now" works with the simulated car. On a real car, **live values, ECU info and reading fault codes through a Bluetooth ELM327** are confirmed, with the engine idling. That car had no fault codes. CAN adapters are not tested on a real car yet.
 
 ## Supported now
 
@@ -49,7 +49,6 @@ Everything under "Supported now" works with the simulated car. **None of it has 
 
 ## Working on
 
-- First test with a real ELM327
 - First test with a real SH-C31G
 
 Everything after that is in [PLAN.md](PLAN.md).
