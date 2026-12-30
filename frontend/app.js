@@ -327,13 +327,34 @@ async function askOffered() {
   }
 }
 
+// Older versions saved only the number of a standard value.
+const savedIds = () => recall("values", []).map((v) => (typeof v === "number" ? `01:${v.toString(16).toUpperCase().padStart(2, "0")}` : v));
+
 const picked = () => {
-  // Older versions saved only the number of a standard value.
-  const ids = recall("values", []).map((v) => (typeof v === "number" ? `01:${v.toString(16).toUpperCase().padStart(2, "0")}` : v));
+  const ids = savedIds();
   return (offered || []).filter((v) => ids.includes(v.id));
 };
 
-const GROUPS = ["Engine", "Turbo and air", "Oil", "Temperatures", "Fuel and exhaust", "Misfires and early ignition", "Throttle and pedal", "Other"];
+let lines = new Map(); // the values on screen
+let regroup = false; // a value was removed; divide the rest again
+
+// removeValue takes one value away. The others keep their graph and extremes.
+function removeValue(id) {
+  const l = lines.get(id);
+  if (!l) return;
+  remember("values", savedIds().filter((x) => x !== id));
+  lines.delete(id);
+  l.tr.remove();
+  l.chart.el.remove();
+  charts = charts.filter((c) => c !== l.chart);
+  regroup = true;
+  if (lines.size) return;
+  stopPolling();
+  $("values").hidden = $("charts").hidden = true;
+  carStatus("No values left. Press Choose values… to pick some.");
+}
+
+const GROUPS = ["Engine", "Ignition and knock", "Turbo and air", "Oil", "Temperatures", "Fuel and exhaust", "Misfires and early ignition", "Throttle and pedal", "Other"];
 
 async function openPicker() {
   const s = session;
@@ -362,6 +383,7 @@ async function openPicker() {
     box.checked = on.has(v.id);
     unit.textContent = v.unit;
     label.append(box, v.name, unit);
+    if (v.warning) { unit.textContent += " ⚠"; label.title = v.warning; }
     groups.get(v.group).append(label);
   }
   $("picker-list").replaceChildren(...groups.values());
@@ -410,7 +432,8 @@ function newChart(v) {
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path></path></svg>
     <div class="cross" hidden></div><div class="tip" hidden></div></div><div class="x"><span>${WINDOW_S} s ago</span><span>now</span></div>`;
   const q = (x) => el.querySelector(x);
-  q("b").textContent = v.name;
+  q("b").textContent = v.warning ? `${v.name} ⚠` : v.name;
+  el.title = v.warning;
   const c = { el, q, v, points: [], end: 0, mouse: null };
   q(".plot").onpointermove = (e) => {
     c.mouse = (e.clientX - q(".plot").getBoundingClientRect().left) / q(".plot").clientWidth;
@@ -503,11 +526,22 @@ async function poll() {
     return;
   }
   if (!active()) return;
-  const lines = new Map();
+  lines = new Map();
+  regroup = false;
   for (const v of list) {
     const g = groups.findIndex((ids) => ids.includes(v.id));
     lines.set(v.id, { v, chart: newChart(v), low: Infinity, high: -Infinity, last: 0, every: 0,
-      tr: row([v.name, "", "", "", v.unit, g + 1, "", ""], [1, 2, 3, 5, 6]) });
+      tr: row([v.name, "", "", "", v.unit, g + 1, "", v.warning && `⚠ ${v.warning}`], [1, 2, 3, 5, 6]) });
+  }
+  for (const [id, l] of lines) {
+    const b = document.createElement("button");
+    b.textContent = "×";
+    b.title = "Remove this value";
+    b.setAttribute("aria-label", `Remove ${l.v.name}`);
+    b.onclick = () => removeValue(id);
+    const td = document.createElement("td");
+    td.append(b);
+    l.tr.append(td);
   }
   const all = [...lines.values()];
   $("values").tBodies[0].replaceChildren(...all.map((l) => l.tr));
@@ -522,7 +556,16 @@ async function poll() {
     if (pace !== $("interval").value) { // start the averages again
       pace = $("interval").value;
       round = 0;
-      all.forEach((l) => (l.every = l.last = 0));
+      lines.forEach((l) => (l.every = l.last = 0));
+    }
+    if (regroup) {
+      regroup = false;
+      try {
+        groups = await api().Groups([...lines.keys()]);
+      } catch { /* the next reading reports the problem */ }
+      if (!active()) return;
+      round = 0;
+      groups.forEach((ids, g) => ids.forEach((id) => { if (lines.has(id)) lines.get(id).tr.cells[5].textContent = g + 1; }));
     }
     for (const ids of groups) {
       const asked = performance.now();
@@ -532,7 +575,9 @@ async function poll() {
         const now = performance.now();
         groupMs = groupMs ? groupMs * 0.95 + (now - asked) * 0.05 : now - asked;
         for (const r of readings) {
-          const l = lines.get(r.id), cells = l.tr.cells;
+          const l = lines.get(r.id);
+          if (!l) continue; // just removed
+          const cells = l.tr.cells;
           if (r.error) {
             failed = `${l.v.name}: ${r.error}`;
             cells[1].textContent = "–";
@@ -551,6 +596,7 @@ async function poll() {
         if (!active()) return;
         failed = String(err);
         for (const id of ids) {
+          if (!lines.has(id)) continue;
           lines.get(id).tr.cells[1].textContent = "–";
           lines.get(id).last = 0;
           addPoint(lines.get(id).chart, null);
@@ -566,7 +612,7 @@ async function poll() {
     if (!active()) return;
     const took = performance.now() - begin;
     round = round ? round * 0.9 + took * 0.1 : took;
-    $("rate").textContent = `${list.length} ${list.length === 1 ? "value" : "values"} in ${groups.length} ${groups.length === 1 ? "group" : "groups"} · every ${(round / 1000).toFixed(2)} s (${(1000 / round).toFixed(1)} per second)`;
+    $("rate").textContent = `${lines.size} ${lines.size === 1 ? "value" : "values"} in ${groups.length} ${groups.length === 1 ? "group" : "groups"} · every ${(round / 1000).toFixed(2)} s (${(1000 / round).toFixed(1)} per second)`;
   }
 }
 

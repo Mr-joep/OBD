@@ -33,9 +33,10 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 ### Car data (engine only)
 
 - **Car check** after connecting: make, model, year, engine and control unit, and which values it supports
-- **Pick menu** with only the values that this car offers, by group, with search. The choice is remembered
+- **Pick menu** with only the values that this car offers, by group, with search. The choice is remembered. A × behind each value removes it without opening the menu
 - **Standard live values** (any OBD-II car): engine speed, load, ignition timing, pressures, throttle, temperatures, fuel trims, lambda and more
 - **VAG live values** (Volkswagen, Audi, Skoda, SEAT, Cupra): boost, oil temperature, oil pressure and level, torque, camshafts, fuel pressure, exhaust temperature, misfires and early ignition per cylinder
+- **Ignition and knock** (VAG): timing of cylinder 1, knock sensor level per cylinder, and knock retard per cylinder, shown with a warning because it is not confirmed yet
 - **Groups:** up to 6 standard or 3 VAG values per request, measured at the same moment
 - **Sample time:** as fast as possible, or fixed from 0.1 to 5 seconds. The real sample time is shown per value
 - **Graphs** of the last 60 seconds, one per value

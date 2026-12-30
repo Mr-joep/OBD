@@ -62,4 +62,8 @@ dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .x { display: flex; justify-content: space-between; margin: 4px 0 0 44px; color: var(--dim); font-size: 11px; }
 #rate { color: var(--dim); margin-left: 8px; }
 #car-info { margin: 12px 0 0; font-weight: 600; }
+#values :is(td, th):nth-child(8) { width: 100%; color: var(--warn); }
+#values :is(td, th):last-child { width: auto; padding-block: 0; }
+#values button { padding: 0 8px; line-height: 20px; background: none; border-color: transparent; color: var(--dim); }
+#values button:hover { color: var(--bad); border-color: var(--bad); }
 #car-note { margin: 4px 0 0; color: var(--warn); }

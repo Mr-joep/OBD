@@ -19,21 +19,33 @@ type Value struct {
 	Name  string `json:"name"`
 	Unit  string `json:"unit"`
 	Group string `json:"group"` // heading in the pick menu
-	mode  byte
-	parts []part
-	calc  func(d []byte) float64 // gets the data of all parts; NaN: no value
+	// Warning says what is not certain about this value; empty if nothing.
+	Warning string `json:"warning"`
+	mode    byte
+	parts   []part
+	calc    func(d []byte) float64 // gets the data of all parts; NaN: no value
 	// A maker value outside this range is not offered: the car then probably
 	// uses the identifier for something else.
 	low, high float64
 }
 
 func std(pid uint8, size int, name, unit, group string, calc func([]byte) float64) Value {
-	return Value{fmt.Sprintf("01:%02X", pid), name, unit, group, 0x01, []part{{uint16(pid), size}}, calc, 0, 0}
+	return Value{fmt.Sprintf("01:%02X", pid), name, unit, group, "", 0x01, []part{{uint16(pid), size}}, calc, 0, 0}
 }
 
 func vag(id uint16, size int, name, unit, group string, low, high float64, calc func([]byte) float64) Value {
-	return Value{fmt.Sprintf("22:%04X", id), name, unit, group, 0x22, []part{{id, size}}, calc, low, high}
+	return Value{fmt.Sprintf("22:%04X", id), name, unit, group, "", 0x22, []part{{id, size}}, calc, low, high}
 }
+
+func unsure(v Value, warning string) Value {
+	v.Warning = warning
+	return v
+}
+
+const (
+	notConfirmed = "Not confirmed: meaning and cylinder number may be wrong"
+	noScale      = "Scale unknown: only compare the cylinders with each other"
+)
 
 func a(d []byte) float64       { return float64(d[0]) }
 func ab(d []byte) float64      { return float64(d[0])*256 + float64(d[1]) }
@@ -43,6 +55,9 @@ func celsius(d []byte) float64 { return a(d) - 40 }
 func trim(d []byte) float64    { return a(d)*100/128 - 100 }
 func lambda(d []byte) float64  { return ab(d) / 32768 }
 func kelvin(d []byte) float64  { return ab(d)/10 - 273.1 }
+
+func knockRetard(d []byte) float64 { return float64(int8(d[0])) * 0.75 }
+func knockLevel(d []byte) float64  { return (ab(d)*65536 + ab(d[2:])) / 1000 }
 
 func times(x float64, f func([]byte) float64) func([]byte) float64 {
 	return func(d []byte) float64 { return f(d) * x }
@@ -56,6 +71,7 @@ const (
 	fuel   = "Fuel and exhaust"
 	oil    = "Oil"
 	fire   = "Misfires and early ignition"
+	knock  = "Ignition and knock"
 	other  = "Other"
 )
 
@@ -158,6 +174,20 @@ var vagValues = []Value{
 	vag(0x11CE, 2, "Fuel low pressure, requested", "bar", fuel, 0, 20, times(0.001, ab)),
 	vag(0x11A4, 2, "Fuel pump, requested", "%", fuel, 0, 100, times(100./65535, ab)),
 	vag(0x113F, 2, "Fuel consumption (VAG)", "L/h", fuel, 0, 200, times(0.01, ab)),
+
+	// Standard value 0E, but in the same request as the knock values.
+	vag(0xF40E, 1, "Ignition timing, cylinder 1", "° before TDC", knock, -64, 64, func(d []byte) float64 { return a(d)/2 - 64 }),
+	// Not confirmed: four single bytes in a row, 0 at idle. The public lists
+	// call the last one knock retard; most say cylinder 4, some cylinder 2.
+	unsure(vag(0x10E2, 1, "Knock retard, cylinder 1", "°", knock, -96, 96, knockRetard), notConfirmed),
+	unsure(vag(0x10E3, 1, "Knock retard, cylinder 2", "°", knock, -96, 96, knockRetard), notConfirmed),
+	unsure(vag(0x10E4, 1, "Knock retard, cylinder 3", "°", knock, -96, 96, knockRetard), notConfirmed),
+	unsure(vag(0x10E5, 1, "Knock retard, cylinder 4", "°", knock, -96, 96, knockRetard), notConfirmed),
+	// The scale is unknown, so only compare the cylinders with each other.
+	unsure(vag(0x120E, 4, "Knock sensor level, cylinder 1", "level", knock, 0, 1e7, knockLevel), noScale),
+	unsure(vag(0x1211, 4, "Knock sensor level, cylinder 2", "level", knock, 0, 1e7, knockLevel), noScale),
+	unsure(vag(0x120F, 4, "Knock sensor level, cylinder 3", "level", knock, 0, 1e7, knockLevel), noScale),
+	unsure(vag(0x1210, 4, "Knock sensor level, cylinder 4", "level", knock, 0, 1e7, knockLevel), noScale),
 
 	vag(0x1147, 2, "Misfires, cylinder 1", "per 1000 rev", fire, 0, 65535, ab),
 	vag(0x114A, 2, "Misfires, cylinder 2", "per 1000 rev", fire, 0, 65535, ab),

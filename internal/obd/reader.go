@@ -188,6 +188,9 @@ func (r *Reader) Read(ids []string) ([]Reading, error) {
 	out := []Reading{}
 	for _, v := range vs {
 		x := Reading{ID: v.ID, Name: v.Name, Unit: v.Unit}
+		if v.Warning == notConfirmed {
+			x.Name += " (not confirmed)" // for the saved file
+		}
 		if y := v.decode(have); !math.IsNaN(y) {
 			x.Value = y
 		} else if err != nil {

@@ -50,6 +50,8 @@ func TestRealReplies(t *testing.T) {
 		"2211F0F43311BD": "00C 0:6211F03209F4 1:336311BD0E27AA",
 		"22159F11D7":     "009 0:62159F212F11 1:D72134AAAAAAAA",
 		"0167":           "4167038B8E",
+		"22F40E10E210E3": "00A 0:62F40E7A10E2 1:0010E3FCAAAAAA",
+		"22120E":         "62120E00006226",
 		"016D":           "00D 0:416D02000006 1:9A280000000028",
 	})
 	r.pids, r.dids = maxPIDs, maxDIDs
@@ -61,6 +63,8 @@ func TestRealReplies(t *testing.T) {
 		{[]string{"boost", "22:11F0", "22:11BD"}, []float64{0.011, 100.07, 89.2}},
 		{[]string{"22:159F", "22:11D7"}, []float64{169.9, 170}},
 		{[]string{"01:67"}, []float64{102}},
+		{[]string{"22:F40E", "22:10E2", "22:10E3"}, []float64{-3, 0, -3}},
+		{[]string{"22:120E"}, []float64{25.126}},
 		{[]string{"01:6D"}, []float64{169}},
 	} {
 		if g := r.Groups(c.ids); len(g) != 1 {

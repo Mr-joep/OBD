@@ -34,7 +34,9 @@ What still needs to be added, in order. What already works is in [FEATURES.md](F
 - [x] Several values per request (groups) and an adjustable sample time
 - [x] Recognise the car and check which values it supports
 - [ ] Compare the VAG values with another tool while driving, under boost
-- [ ] Knock retard per cylinder; the public lists disagree about its identifiers
+- [x] Knock sensor level per cylinder (scale unknown, only for comparing cylinders)
+- [ ] Confirm knock retard (`10E2` to `10E5`, shown with a warning) with a recording under load, and check the cylinder numbers
+- [ ] Ignition timing of cylinders 2 to 4. Not found without a diagnostic session in `1000`-`21FF`, `2900`-`29FF`, `3900`-`39FF`, `4200`-`43FF`, `4E00`-`4EFF`, `5100`-`51FF`, `5800`-`58FF`. The sister models use `200A` to `200D`, which this car refuses, also in the extended diagnostic session (tested 2026-12-30, engine off: none of 814 refused identifiers from the public lists answered there). Next: see whether OBD11 shows these values on this car
 
 ## 3. Understanding raw traffic
 

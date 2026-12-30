@@ -93,6 +93,8 @@ func (c car) reply(req []byte) [][]byte {
 			return ok(101)
 		case 0x11BD:
 			return ok(0x0E, 0x61) // 95.0 °C
+		case 0x10E2:
+			return ok(0xFC) // 3 degrees of knock retard
 		case 0x1010:
 			return ok(0x03, 0xE8) // 100 Nm
 		case 0x177D:

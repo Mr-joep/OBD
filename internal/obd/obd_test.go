@@ -43,7 +43,7 @@ func TestBothLinks(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := obd.NewReader(l)
 			car, err := r.Detect()
-			if err != nil || car.Maker != "Volkswagen" || car.Engine != "Simulated engine" || car.Checked || !car.Grouping || len(car.Values) != 21 {
+			if err != nil || car.Maker != "Volkswagen" || car.Engine != "Simulated engine" || car.Checked || !car.Grouping || len(car.Values) != 22 {
 				t.Fatalf("%+v, %v", car, err)
 			}
 			var ids []string
@@ -51,7 +51,7 @@ func TestBothLinks(t *testing.T) {
 				ids = append(ids, v.ID)
 			}
 			groups := r.Groups(ids)
-			if len(groups) != 5 { // 15 PIDs and 4 identifiers
+			if len(groups) != 5 { // 15 PIDs and 5 identifiers
 				t.Errorf("%d groups: %q", len(groups), groups)
 			}
 			got := map[string]float64{}
@@ -67,8 +67,8 @@ func TestBothLinks(t *testing.T) {
 					got[x.ID] = x.Value
 				}
 			}
-			for id, want := range map[string]float64{"01:05": 90, "01:42": 14.2, "22:11BD": 95, "22:1010": 100, "boost-map": 0.39} {
-				if d := got[id] - want; len(got) != 21 || d > 0.051 || d < -0.051 {
+			for id, want := range map[string]float64{"01:05": 90, "01:42": 14.2, "22:11BD": 95, "22:1010": 100, "22:10E2": -3, "boost-map": 0.39} {
+				if d := got[id] - want; len(got) != 22 || d > 0.051 || d < -0.051 {
 					t.Errorf("%s = %v", id, got[id])
 				}
 			}
