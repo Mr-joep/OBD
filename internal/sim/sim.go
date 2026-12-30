@@ -1,0 +1,319 @@
+// Package sim imitates a car behind a CAN adapter and behind an ELM327. The
+// broadcast messages are invented; requests and replies follow the OBD-II and
+// UDS standards.
+package sim
+
+import (
+	"encoding/binary"
+	"fmt"
+	"math"
+	"strings"
+	"sync"
+	"time"
+
+	"canmon/internal/can"
+)
+
+type car struct{ start time.Time }
+
+func (c car) rpm(t time.Time) uint16 { // in 1/4 rpm
+	return uint16((1800 + 1000*math.Sin(t.Sub(c.start).Seconds()/3)) * 4)
+}
+
+func (c car) speed(t time.Time) byte {
+	return byte(60 + 40*math.Sin(t.Sub(c.start).Seconds()/8))
+}
+
+// reply returns the messages that the engine control unit sends back.
+func (c car) reply(req []byte) [][]byte {
+	now := time.Now()
+	ok := func(data ...byte) [][]byte {
+		return [][]byte{append(append([]byte{req[0] + 0x40}, req[1:]...), data...)}
+	}
+	refuse := func(code byte) [][]byte { return [][]byte{{0x7F, req[0], code}} }
+	if len(req) == 0 {
+		return nil
+	}
+	switch {
+	case req[0] == 0x01 && len(req) == 2:
+		rpm := binary.BigEndian.AppendUint16(nil, c.rpm(now))
+		v := map[byte][]byte{
+			0x04: {90}, 0x05: {130}, 0x06: {130}, 0x07: {125}, 0x0B: {140}, 0x0C: rpm, 0x0D: {c.speed(now)},
+			0x0E: {150}, 0x0F: {65}, 0x11: {60}, 0x20: nil, 0x2F: {160}, 0x33: {101}, 0x40: nil, 0x42: {0x37, 0x78}, 0x46: {58}, 0x5C: {135},
+		}
+		if req[1]%0x20 == 0 && req[1] <= 0x40 {
+			var bits [4]byte
+			for pid := range v {
+				if i := int(pid) - int(req[1]) - 1; i >= 0 && i < 32 {
+					bits[i/8] |= 0x80 >> (i % 8)
+				}
+			}
+			return ok(bits[:]...)
+		}
+		if d := v[req[1]]; d != nil {
+			return ok(d...)
+		}
+		return refuse(0x12)
+	case req[0] == 0x03:
+		return ok(2, 0x03, 0x00, 0xC1, 0x00) // P0300, U0100
+	case req[0] == 0x07:
+		return ok(0)
+	case req[0] == 0x09 && len(req) == 2 && req[1] == 0x02:
+		return ok(append([]byte{1}, "WVWZZZSIMULATED00"...)...)
+	case req[0] == 0x09 && len(req) == 2 && req[1] == 0x04:
+		return ok(append([]byte{1}, "SIM-CALIBRATION\x00"...)...)
+	case req[0] == 0x22 && len(req) == 3:
+		switch uint16(req[1])<<8 | uint16(req[2]) {
+		case 0xF187:
+			return ok([]byte("SIM906018  ")...)
+		case 0xF189:
+			return ok([]byte("0001")...)
+		case 0xF191: // a slow answer: first "please wait"
+			return append(refuse(0x78), ok([]byte("SIM907309  ")...)...)
+		case 0xF197:
+			return ok([]byte("Simulated engine")...)
+		}
+		return refuse(0x31)
+	}
+	return refuse(0x11)
+}
+
+const step = 10 * time.Millisecond
+
+// Bus is the car behind a CAN adapter.
+type Bus struct {
+	car        car
+	listenOnly bool
+	tick       int
+	queue      []can.Frame
+	replies    chan can.Frame
+	flow       chan struct{} // flow control received
+	done       chan struct{}
+	once       sync.Once
+	Requests   func([]byte) // for tests; sees every request
+}
+
+// NewBus starts the car. When listening only, another tester is busy asking
+// for the engine speed.
+func NewBus(listenOnly bool) *Bus {
+	return &Bus{car: car{time.Now()}, listenOnly: listenOnly, replies: make(chan can.Frame, 256), flow: make(chan struct{}, 1), done: make(chan struct{})}
+}
+
+func (b *Bus) Read() (can.Frame, error) {
+	for len(b.queue) == 0 {
+		due := b.car.start.Add(time.Duration(b.tick) * step)
+		select {
+		case <-b.done:
+			return can.Frame{}, can.ErrClosed
+		case f := <-b.replies:
+			f.Time = time.Now()
+			return f, nil
+		case <-time.After(time.Until(due)):
+		}
+		b.queue = b.broadcast(due)
+		b.tick++
+	}
+	f := b.queue[0]
+	b.queue = b.queue[1:]
+	return f, nil
+}
+
+func (b *Bus) Close() error {
+	b.once.Do(func() { close(b.done) })
+	return nil
+}
+
+func frame(id uint32, data ...byte) can.Frame {
+	f := can.Frame{ID: id}
+	f.Len = uint8(copy(f.Data[:], data))
+	return f
+}
+
+// Send accepts single-frame requests and flow control, like a control unit.
+func (b *Bus) Send(f can.Frame) error {
+	if b.listenOnly {
+		return can.ErrListenOnly
+	}
+	if f.ID != 0x7E0 || f.Len == 0 {
+		return nil
+	}
+	n := int(f.Data[0])
+	if n>>4 == 3 {
+		select {
+		case b.flow <- struct{}{}:
+		default:
+		}
+		return nil
+	}
+	if n == 0 || n > 7 {
+		return nil
+	}
+	req := append([]byte(nil), f.Data[1:1+n]...)
+	if b.Requests != nil {
+		b.Requests(req)
+	}
+	go func() {
+		for _, m := range b.car.reply(req) {
+			b.answer(m)
+		}
+	}()
+	return nil
+}
+
+func (b *Bus) answer(m []byte) {
+	out := func(data ...byte) {
+		for len(data) < 8 {
+			data = append(data, 0xAA)
+		}
+		select {
+		case b.replies <- frame(0x7E8, data...):
+		case <-b.done:
+		}
+	}
+	time.Sleep(2 * time.Millisecond)
+	if len(m) <= 7 {
+		out(append([]byte{byte(len(m))}, m...)...)
+		return
+	}
+	select {
+	case <-b.flow:
+	default:
+	}
+	out(append([]byte{0x10 | byte(len(m)>>8), byte(len(m))}, m[:6]...)...)
+	select {
+	case <-b.flow:
+	case <-b.done:
+		return
+	case <-time.After(time.Second):
+		return
+	}
+	m = m[6:]
+	for seq := byte(1); len(m) > 0; seq++ {
+		n := min(7, len(m))
+		out(append([]byte{0x20 | seq&0x0F}, m[:n]...)...)
+		m = m[n:]
+	}
+}
+
+func (b *Bus) broadcast(t time.Time) []can.Frame {
+	var out []can.Frame
+	add := func(f can.Frame) {
+		f.Time = t.Add(time.Duration(len(out)) * 250 * time.Microsecond)
+		out = append(out, f)
+	}
+	n := b.tick
+	r := binary.BigEndian.AppendUint16(nil, b.car.rpm(t))
+	add(frame(0x100, byte(n&0x0F), r[0], r[1], 0, 0, 0, 0, 0xFF))
+	if n%2 == 0 {
+		add(frame(0x1A0, byte(n/2&0x0F), b.car.speed(t), 0, 0x20))
+	}
+	if n%10 == 0 {
+		add(frame(0x320, 0x5A, byte(80+n/6000), 0, 0, 0x01, 0, 0, 0))
+	}
+	if n%100 == 0 {
+		f := frame(0x17330000, 0x01, byte(n/100), 0, 0, 0, 0, 0, 0)
+		f.Extended = true
+		add(f)
+	}
+	if b.listenOnly && n%50 == 5 {
+		add(frame(0x7E0, 0x02, 0x01, 0x0C, 0x55, 0x55, 0x55, 0x55, 0x55))
+	}
+	if b.listenOnly && n%50 == 6 {
+		add(frame(0x7E8, 0x04, 0x41, 0x0C, r[0], r[1], 0xAA, 0xAA, 0xAA))
+	}
+	return out
+}
+
+// ELM is the car behind an ELM327; it behaves like a serial port.
+type ELM struct {
+	car    car
+	mu     sync.Mutex
+	in     string
+	out    []byte
+	echo   bool
+	closed bool
+	Mute   bool     // stop answering, for tests
+	Lines  []string // everything received, for tests
+}
+
+func NewELM() *ELM { return &ELM{car: car{time.Now()}, echo: true} }
+
+func (e *ELM) Read(b []byte) (int, error) {
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		return 0, fmt.Errorf("port closed")
+	}
+	n := copy(b, e.out)
+	e.out = e.out[n:]
+	e.mu.Unlock()
+	if n == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	return n, nil
+}
+
+func (e *ELM) Close() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.closed = true
+	return nil
+}
+
+func (e *ELM) Write(b []byte) (int, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return 0, fmt.Errorf("port closed")
+	}
+	e.in += string(b)
+	for {
+		line, rest, ok := strings.Cut(e.in, "\r")
+		if !ok {
+			return len(b), nil
+		}
+		e.in = rest
+		line = strings.ToUpper(strings.ReplaceAll(line, " ", ""))
+		e.Lines = append(e.Lines, line)
+		if e.Mute {
+			continue
+		}
+		if e.echo {
+			e.out = append(e.out, line+"\r"...)
+		}
+		e.out = append(e.out, e.handle(line)+"\r\r>"...)
+	}
+}
+
+func (e *ELM) handle(line string) string {
+	switch {
+	case line == "ATZ":
+		e.echo = true
+		return "\r\rELM327 v1.5"
+	case line == "ATE0":
+		e.echo = false
+		return "OK"
+	case strings.HasPrefix(line, "AT"):
+		return "OK"
+	}
+	var req []byte
+	if _, err := fmt.Sscanf(line, "%X", &req); err != nil {
+		return "?"
+	}
+	var out []string
+	for _, m := range e.car.reply(req) {
+		if len(m) <= 7 {
+			out = append(out, fmt.Sprintf("%X", m))
+			continue
+		}
+		out = append(out, fmt.Sprintf("%03X", len(m)), fmt.Sprintf("0:%X", m[:6]))
+		m = m[6:]
+		for i := 1; len(m) > 0; i++ {
+			part := make([]byte, 7) // the last frame is padded, as in a car
+			n := copy(part, m)
+			m = m[n:]
+			out = append(out, fmt.Sprintf("%X:%X", i%16, part))
+		}
+	}
+	return strings.Join(out, "\r")
+}

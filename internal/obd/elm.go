@@ -1,0 +1,210 @@
+package obd
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// ELM talks to the control unit through an ELM327. The adapter handles the CAN
+// protocol itself and only passes on questions and answers.
+type ELM struct {
+	port    io.ReadWriteCloser
+	mu      sync.Mutex
+	stale   bool // an earlier reply may still arrive
+	closed  atomic.Bool
+	Version string
+}
+
+var errTimeout = errors.New("the ELM327 does not react")
+
+// NewELM sets up an ELM327 for the engine control unit on 500 kbit/s CAN with
+// 11-bit IDs. The port must return from Read regularly, with no data if there
+// is none. The port is closed on failure.
+func NewELM(port io.ReadWriteCloser) (*ELM, error) {
+	e := &ELM{port: port}
+	if err := e.setup(); err != nil {
+		e.Close()
+		return nil, err
+	}
+	return e, nil
+}
+
+func (e *ELM) setup() error {
+	v, err := e.command("ATZ", 3*time.Second)
+	if err != nil {
+		return err
+	}
+	for _, line := range v {
+		if strings.Contains(strings.ToUpper(line), "ELM") {
+			e.Version = line
+		}
+	}
+	for _, c := range []struct {
+		cmd      string
+		required bool
+	}{
+		{"ATE0", true},      // no echo
+		{"ATL0", false},     // no line feeds
+		{"ATS0", false},     // no spaces
+		{"ATH0", true},      // no headers
+		{"ATCAF1", false},   // let the adapter combine long replies
+		{"ATSP6", true},     // CAN, 11-bit IDs, 500 kbit/s
+		{"ATSH7E0", true},   // ask the engine control unit
+		{"ATCRA7E8", false}, // hear only its replies
+		{"ATST64", false},   // wait up to 400 ms
+	} {
+		r, err := e.command(c.cmd, 2*time.Second)
+		if err != nil {
+			return err
+		}
+		if c.required && !strings.Contains(strings.Join(r, " "), "OK") {
+			return fmt.Errorf("this device does not behave like an ELM327 (%s gave %q)", c.cmd, r)
+		}
+	}
+	return nil
+}
+
+// command sends one line and returns the lines before the prompt.
+func (e *ELM) command(cmd string, timeout time.Duration) ([]string, error) {
+	if e.stale {
+		// Any character interrupts a busy ELM327; then wait until it is quiet.
+		if _, err := e.port.Write([]byte(" ")); err != nil {
+			return nil, e.lost(err)
+		}
+		for quiet := time.Now(); time.Since(quiet) < 300*time.Millisecond; {
+			b, err := e.read()
+			if err != nil {
+				return nil, err
+			}
+			if len(b) > 0 {
+				quiet = time.Now()
+			}
+		}
+		e.stale = false
+	}
+	if _, err := e.port.Write([]byte(cmd + "\r")); err != nil {
+		return nil, e.lost(err)
+	}
+	var text []byte
+	for end := time.Now().Add(timeout); ; {
+		b, err := e.read()
+		if err != nil {
+			return nil, err
+		}
+		text = append(text, b...)
+		if i := strings.IndexByte(string(text), '>'); i >= 0 {
+			// Some copies send stray zero bytes.
+			s := strings.ReplaceAll(string(text[:i]), "\x00", "")
+			return strings.FieldsFunc(s, func(r rune) bool { return r == '\r' || r == '\n' }), nil
+		}
+		if time.Now().After(end) || len(text) > 64<<10 {
+			e.stale = true
+			return nil, errTimeout
+		}
+	}
+}
+
+func (e *ELM) read() ([]byte, error) {
+	b := make([]byte, 512)
+	n, err := e.port.Read(b)
+	if err != nil || e.closed.Load() {
+		return nil, e.lost(err)
+	}
+	return b[:n], nil
+}
+
+func (e *ELM) lost(err error) error {
+	if e.closed.Load() {
+		return fmt.Errorf("%w: closed", ErrLost)
+	}
+	return fmt.Errorf("%w: %v", ErrLost, err)
+}
+
+func (e *ELM) Request(req []byte) ([]byte, error) {
+	if !Allowed(req) {
+		return nil, ErrNotAllowed
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	lines, err := e.command(fmt.Sprintf("%X", req), maxWait)
+	if err != nil {
+		return nil, err
+	}
+	msgs, err := parseELM(lines)
+	for _, m := range msgs {
+		if final, err := match(req, m); final {
+			return m, err
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return nil, ErrNoAnswer
+}
+
+func (e *ELM) Close() error {
+	if e.closed.Swap(true) {
+		return nil
+	}
+	return e.port.Close()
+}
+
+// parseELM turns reply lines into messages. Long replies look like
+// "014", "0:490201575657", "1:5A5A5A...".
+func parseELM(lines []string) (msgs [][]byte, err error) {
+	var long []byte
+	want, next := 0, 0
+	for _, line := range lines {
+		s := strings.ReplaceAll(strings.TrimSpace(line), " ", "")
+		switch {
+		case s == "" || strings.HasPrefix(s, "SEARCHING"):
+			continue
+		case s == "NODATA":
+			err = ErrNoAnswer
+			continue
+		case strings.Contains(s, "UNABLETOCONNECT") || strings.Contains(s, "ERROR") || strings.HasPrefix(s, "BUS"):
+			err = fmt.Errorf("the ELM327 reports %q; check the plug and switch on the ignition", strings.TrimSpace(line))
+			continue
+		case s == "?" || s == "STOPPED" || strings.Contains(s, "BUFFERFULL"):
+			err = fmt.Errorf("the ELM327 reports %q", strings.TrimSpace(line))
+			continue
+		}
+		if len(s) == 3 {
+			if n, e := strconv.ParseUint(s, 16, 16); e == nil {
+				want, next, long = int(n), 0, nil
+				continue
+			}
+		}
+		if len(s) > 2 && s[1] == ':' {
+			i, e1 := strconv.ParseUint(s[:1], 16, 8)
+			b, e2 := hex.DecodeString(s[2:])
+			if e1 != nil || e2 != nil || want == 0 || int(i) != next%16 {
+				return msgs, errors.New("part of the reply is missing")
+			}
+			next++
+			long = append(long, b...)
+			if len(long) >= want {
+				msgs = append(msgs, long[:want])
+				want = 0
+			}
+			continue
+		}
+		b, e := hex.DecodeString(s)
+		if e != nil {
+			err = fmt.Errorf("unexpected reply %q", line)
+			continue
+		}
+		msgs = append(msgs, b)
+	}
+	if want != 0 {
+		return msgs, errors.New("part of the reply is missing")
+	}
+	return msgs, err
+}

@@ -1,0 +1,34 @@
+// CAN Monitor shows and saves live CAN bus traffic. With permission
+// it also asks the engine control unit for data, from a read-only list.
+package main
+
+import (
+	"embed"
+	"log"
+
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+)
+
+//go:embed frontend
+var assets embed.FS
+
+func main() {
+	app := &App{}
+	err := wails.Run(&options.App{
+		Title:            "CAN Monitor",
+		Width:            1100,
+		Height:           720,
+		MinWidth:         760,
+		MinHeight:        420,
+		BackgroundColour: options.NewRGB(20, 23, 28),
+		AssetServer:      &assetserver.Options{Assets: assets},
+		OnStartup:        app.startup,
+		OnShutdown:       app.shutdown,
+		Bind:             []interface{}{app},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+}

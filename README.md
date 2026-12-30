@@ -1,0 +1,101 @@
+# CAN Monitor
+
+A Windows desktop app, written in Go, that shows and saves live data from a car through the OBD2 port. It works with a USB-CAN adapter or an ELM327.
+
+The app can only read. It has no function to clear faults, change settings or flash a control unit.
+
+- [FEATURES.md](FEATURES.md): what works now and what is being worked on
+- [PLAN.md](PLAN.md): what still needs to be added
+
+> **Status:** tested with a simulated car only, not yet with a real adapter or car.
+
+## What you need
+
+- Windows 10 or 11 with the WebView2 runtime (included in Windows 11)
+- One of these adapters:
+
+| Adapter | Use it for |
+|---|---|
+| DSD TECH SH-C31G, or another CAN adapter with `candleLight` firmware | Everything, including raw CAN traffic. **Recommended.** |
+| CAN adapter with `slcan` firmware | The same, but Listen only may not be truly silent |
+| ELM327, classic Bluetooth or USB | Live values, fault codes and ECU info |
+
+ELM327 adapters with Wi-Fi or Bluetooth LE ("BLE", "for iPhone") are not supported.
+
+No adapter yet? Choose one of the simulated cars.
+
+## Connecting
+
+### SH-C31G
+
+Use an OBD2 male plug with open wires. No other electronics are needed.
+
+| OBD2 pin | Adapter |
+|---|---|
+| 6 | CANH |
+| 14 | CANL |
+| 5 | GND |
+
+- Switch the 120 Ω resistor **off**.
+- Find the wires with a multimeter; colours differ per cable.
+- Insulate every unused wire separately. **Pin 16 always carries 12 V.**
+
+### ELM327 with Bluetooth
+
+1. Plug it into the car and switch on the ignition.
+2. Pair it in the Windows Bluetooth settings. The PIN is often `1234` or `0000`.
+3. Close phone apps that use it.
+
+## Using the app
+
+1. Start `CANMonitor.exe`, press **Refresh** and choose the source.
+2. For a CAN adapter, keep the bit rate at 500 kbit/s unless you know it is different.
+3. Leave **Listen only** on to send nothing. Turn it off to unlock **Car data**.
+4. Press **Start**.
+
+| Tab | Shows |
+|---|---|
+| By ID | One line per message ID; changed bytes are orange |
+| Trace | Every message, newest first; messages sent by the app are blue |
+| Car data | Live values, fault codes and ECU info |
+
+**Seeing no traffic?** Many cars send little to the OBD2 port until something asks for data.
+
+## Recordings
+
+Files are saved in `Documents\CAN Monitor`:
+
+- `.log`: raw CAN traffic in candump format, which SavvyCAN and can-utils also use
+- `.csv`: live values, for Excel
+
+**Play recording…** shows a `.log` file on screen only. Nothing is sent to the car.
+
+Recordings can contain the VIN. Check them before sharing.
+
+## Safety
+
+- Use the app with the car parked, or let a passenger operate it.
+- Requests come from a fixed read-only list in `internal/obd/obd.go`.
+- Locks per adapter are enforced in the program, not only in the window.
+- A wrong bit rate can disturb the car's network when Listen only is off, or with `slcan` firmware.
+
+## Building
+
+Needs Go 1.27 or newer. Node.js and a C compiler are not needed.
+
+```powershell
+go test ./...
+go build -tags desktop,production -ldflags "-s -w -H windowsgui" -o CANMonitor.exe .
+```
+
+Close the app before building.
+
+| Path | Contents |
+|---|---|
+| `main.go`, `app.go`, `values.go` | Window, sessions, locks and the CSV file |
+| `frontend/` | The user interface (HTML, CSS, JavaScript) |
+| `internal/adapter/` | Finding adapters and deciding what each may do |
+| `internal/can/` | CAN adapters and the recording format |
+| `internal/obd/` | Requests to the car, for CAN adapters and ELM327 |
+| `internal/monitor/` | Moving messages to the screen and the file |
+| `internal/sim/` | The simulated cars |

@@ -1,0 +1,3 @@
+*.exe
+# Recordings can contain the VIN and other car data.
+*.log

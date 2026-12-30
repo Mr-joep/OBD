@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CAN Monitor</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <label>Source <select id="source"></select></label>
+  <button id="refresh">Refresh</button>
+  <label>Bit rate
+    <select id="bitrate">
+      <option value="500000" selected>500 kbit/s</option>
+      <option value="1000000">1 Mbit/s</option>
+      <option value="250000">250 kbit/s</option>
+      <option value="125000">125 kbit/s</option>
+      <option value="100000">100 kbit/s</option>
+    </select>
+  </label>
+  <label><input type="checkbox" id="listen" checked> Listen only</label>
+  <label><input type="checkbox" id="save" checked> Save to file</label>
+  <button id="start" class="primary">Start</button>
+  <span class="gap"></span>
+  <button id="open">Play recording…</button>
+  <label>Speed
+    <select id="speed">
+      <option value="1">1×</option><option value="2">2×</option>
+      <option value="10">10×</option><option value="100">100×</option>
+    </select>
+  </label>
+  <button id="folder">Open folder</button>
+</header>
+<p id="hint" hidden></p>
+<p id="warning" hidden>slcan adapters may acknowledge messages even with Listen only on. Make sure the bit rate is right: a wrong one can disturb the car.</p>
+<nav>
+  <button id="tab-ids" aria-pressed="true">By ID</button>
+  <button id="tab-trace" aria-pressed="false">Trace</button>
+  <button id="tab-car" aria-pressed="false">Car data</button>
+  <span id="traffic-tools">
+  <label>Filter IDs <input id="filter" placeholder="e.g. 7E, 1A0" spellcheck="false"></label>
+  <button id="pause" aria-pressed="false">Pause view</button>
+  <button id="clear">Clear</button>
+  </span>
+</nav>
+<main>
+  <table id="ids">
+    <thead><tr><th>ID</th><th class="num">Count</th><th class="num">Every (ms)</th><th class="num">Len</th><th>Data</th><th>ASCII</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <table id="trace" hidden>
+    <thead><tr><th>Time</th><th>ID</th><th class="num">Len</th><th>Data</th><th>ASCII</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <section id="car" hidden>
+    <p>
+      <button id="live" aria-pressed="false">Read live values</button>
+      <button id="faults">Read fault codes</button>
+      <button id="identify">Read ECU info</button>
+      <span id="car-status" role="status"></span>
+    </p>
+    <table id="values" hidden>
+      <thead><tr><th>Value</th><th class="num">Now</th><th class="num">Lowest</th><th class="num">Highest</th><th>Unit</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <table id="fault-list" hidden><thead><tr><th>Fault code</th><th>Type</th></tr></thead><tbody></tbody></table>
+    <table id="info-list" hidden><thead><tr><th>Engine control unit</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+  <p id="empty">Choose a source and press Start.</p>
+</main>
+<footer><span id="status" role="status">Ready</span><span class="gap"></span><span id="counts"></span></footer>
+<script src="app.js"></script>
+</body>
+</html>

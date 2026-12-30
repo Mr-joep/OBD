@@ -1,0 +1,36 @@
+:root { color-scheme: dark; --bg:#14171c; --panel:#1c2027; --line:#2c323c; --text:#dfe4ec; --dim:#98a2b3; --accent:#4aa3ff; --warn:#ffc35c; --bad:#ff8080; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 13px "Segoe UI", sans-serif; }
+header, nav, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+footer { border: 0; border-top: 1px solid var(--line); color: var(--dim); }
+#status { overflow-wrap: anywhere; }
+#status.bad { color: var(--bad); }
+.gap { flex: 1; }
+label { color: var(--dim); }
+button, select, input:not([type=checkbox]) { font: inherit; color: var(--text); background: #272d37; border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; }
+#source { max-width: 280px; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled, select:disabled { opacity: .5; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.primary { background: #1767b5; }
+button.primary.running { background: #a33636; }
+button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+#traffic-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+#hint { margin: 0; padding: 6px 12px; color: var(--dim); border-bottom: 1px solid var(--line); }
+#car > p { padding: 0 12px; }
+#car table { margin-bottom: 20px; }
+#car-status { margin-left: 8px; color: var(--dim); }
+#car-status.bad { color: var(--bad); }
+.sent { color: var(--accent); }
+#warning { margin: 0; padding: 6px 12px; color: var(--warn); border-bottom: 1px solid var(--line); }
+main { flex: 1; overflow: auto; }
+table { border-collapse: collapse; width: 100%; font: 13px Consolas, monospace; }
+th { position: sticky; top: 0; background: var(--panel); text-align: left; font: 600 12px "Segoe UI", sans-serif; color: var(--dim); }
+th, td { padding: 3px 12px; white-space: pre; }
+td { border-bottom: 1px solid #20252d; }
+.num { text-align: right; }
+td:last-child, th:last-child { width: 100%; }
+.changed { color: var(--warn); font-weight: bold; }
+#empty { padding: 40px; text-align: center; color: var(--dim); }

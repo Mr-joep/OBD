@@ -1,0 +1,89 @@
+# Plan
+
+What still needs to be added, in order. What already works is in [FEATURES.md](FEATURES.md).
+
+| Step | Subject | Adapter | Depends on |
+|---|---|---|---|
+| 1 | Test with real hardware | Both | An adapter and the car |
+| 2 | Better car data | Both | Step 1 |
+| 3 | Understanding raw traffic | CAN adapter | Step 1 |
+| 4 | Sending and replay | CAN adapter | Steps 1 and 3 |
+| 5 | Reading the ECU | To be decided | Research |
+| 6 | Writing the ECU | To be decided | Step 5 and a verified backup |
+
+## 1. Test with real hardware
+
+- [ ] ELM327: connect, live values, fault codes, ECU info
+- [ ] SH-C31G: listen only, then the same car data
+- [ ] Compare the ECU info with OBD11
+- [ ] Unplug an adapter during a recording and check the file
+- [ ] Check that no messages are lost on a busy bus
+- [ ] Fix what these tests bring up
+
+**Done when** both adapters read the correct values from the car.
+
+## 2. Better car data
+
+- [ ] Choose which values to read, so the important ones update faster
+- [ ] Graphs of live values
+- [ ] Descriptions for fault codes
+- [ ] Other control units, such as gearbox and ABS
+- [ ] VAG-specific values, such as boost pressure
+
+## 3. Understanding raw traffic
+
+- [ ] Notes during a recording, such as "pressed the brake"
+- [ ] Compare two recordings to find which message changed
+- [ ] Give messages and bytes a name; import DBC files
+- [ ] Combine long diagnostic messages into one readable line
+- [ ] CAN FD, only if the car turns out to need it
+
+The gateway may hide internal traffic from the OBD2 port. Seeing all of it can mean connecting behind the gateway.
+
+## 4. Sending and replay
+
+This is the first step that can influence the car, so the safety limits come first.
+
+- [ ] A separate mode that is off by default and always clearly visible
+- [ ] Replay to the simulated car first
+- [ ] Choose exactly which IDs may be sent
+- [ ] Block diagnostic requests that change something
+- [ ] Emergency stop, and automatic stop on bus errors
+- [ ] Only with the car parked
+
+The ELM327 stays locked for this step.
+
+## 5. Reading the ECU
+
+Target: Bosch MG1CS011, 1.5 TSI, tuned with Autotuner through the OBD2 port.
+
+- [ ] Ask the tuner for the backup and the tuned file
+- [ ] Find out whether the tuner made a real read or a virtual read
+- [ ] Find out whether the ECU is locked against other tools
+- [ ] Find out whether a documented, legal way to read this ECU exists
+- [ ] Decide whether the SH-C31G is enough or a J2534 adapter is needed
+
+**Open question:** the tuner's read shows that OBD2 access works, but Autotuner has its own method for the ECU security. This app does not. Without a usable method, this step stops here.
+
+A virtual read gives the original file, not the current tune.
+
+## 6. Writing the ECU
+
+Not started, and only if step 5 succeeds. A failed write can leave the car unable to start.
+
+Required before any write:
+
+- [ ] A verified backup of the current software
+- [ ] A proven recovery method, for example on the bench
+- [ ] A test on a spare ECU
+- [ ] A stable power supply on the battery
+- [ ] Checks that the file fits the exact ECU
+
+**Do not update the ECU software** from version 6018 to 9634 without asking the tuner; that would normally remove the tune.
+
+## Smaller improvements
+
+- [ ] ELM327 with Bluetooth LE and Wi-Fi
+- [ ] App icon and installer
+- [ ] Remember the last used settings
+- [ ] Dutch language
