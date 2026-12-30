@@ -42,8 +42,13 @@ type Batch struct {
 type Monitor struct {
 	src  can.Source
 	tap  func(can.Frame)
-	file *lockedWriter // nil when nothing is saved
 	done chan struct{}
+
+	fileMu sync.Mutex
+	file   *lockedWriter // nil when nothing is saved
+	paused bool
+	ended  bool
+
 	mu   sync.Mutex
 	next Batch
 }
@@ -89,6 +94,35 @@ func (m *Monitor) Stop() {
 	<-m.done
 }
 
+// Save saves all frames from now on to file, instead of to the previous one.
+// With nil it only completes the previous file.
+func (m *Monitor) Save(file *os.File) error {
+	m.fileMu.Lock()
+	defer m.fileMu.Unlock()
+	if m.ended && file != nil {
+		file.Close()
+		return can.ErrClosed
+	}
+	var err error
+	if m.file != nil {
+		if err = m.file.close(); err != nil {
+			err = fmt.Errorf("saving: %w", err)
+		}
+	}
+	m.file, m.paused = nil, false
+	if file != nil {
+		m.file = newLockedWriter(file)
+	}
+	return err
+}
+
+// Pause leaves frames out of the file until it is called with false.
+func (m *Monitor) Pause(on bool) {
+	m.fileMu.Lock()
+	defer m.fileMu.Unlock()
+	m.paused = on
+}
+
 func (m *Monitor) send(onBatch func(Batch)) {
 	m.mu.Lock()
 	b := m.next
@@ -128,11 +162,12 @@ func (m *Monitor) Send(f can.Frame) error {
 
 func (m *Monitor) run() error {
 	err := m.read()
-	if m.file != nil {
-		if werr := m.file.close(); werr != nil && err == nil {
-			err = fmt.Errorf("saving: %w", werr)
-		}
+	if werr := m.Save(nil); err == nil {
+		err = werr
 	}
+	m.fileMu.Lock()
+	m.ended = true
+	m.fileMu.Unlock()
 	return err
 }
 
@@ -155,13 +190,20 @@ func (m *Monitor) read() error {
 }
 
 func (m *Monitor) record(f *can.Frame) error {
-	if m.file != nil {
-		if err := m.file.write(can.FormatLog(f)); err != nil {
-			return fmt.Errorf("saving: %w", err)
-		}
+	if err := m.save(f); err != nil {
+		return fmt.Errorf("saving: %w", err)
 	}
 	m.add(f)
 	return nil
+}
+
+func (m *Monitor) save(f *can.Frame) error {
+	m.fileMu.Lock()
+	defer m.fileMu.Unlock()
+	if m.file == nil || m.paused {
+		return nil
+	}
+	return m.file.write(can.FormatLog(f))
 }
 
 // lockedWriter buffers and flushes every second, also when the bus goes quiet,

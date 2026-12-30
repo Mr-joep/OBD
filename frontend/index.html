@@ -19,8 +19,13 @@
     </select>
   </label>
   <label><input type="checkbox" id="listen" checked> Listen only</label>
-  <label><input type="checkbox" id="save" checked> Save to file</label>
-  <button id="start" class="primary">Start</button>
+  <button id="start" class="primary">Connect</button>
+  <span id="recording">
+    <button id="rec-start"><span class="dot" aria-hidden="true"></span>Start recording</button>
+    <button id="rec-pause" aria-pressed="false">Pause</button>
+    <button id="rec-stop">Stop recording</button>
+    <span id="rec-time" role="timer" aria-label="Recording time"></span>
+  </span>
   <span class="gap"></span>
   <button id="open">Play recording…</button>
   <label>Speed
@@ -78,8 +83,26 @@
     <table id="fault-list" hidden><thead><tr><th>Fault code</th><th>Type</th><th>Meaning</th></tr></thead><tbody></tbody></table>
     <table id="info-list" hidden><thead><tr><th>Engine control unit</th><th></th></tr></thead><tbody></tbody></table>
   </section>
-  <p id="empty">Choose a source and press Start.</p>
+  <p id="empty">Choose a source and press Connect.</p>
 </main>
+<section id="timeline" aria-label="Timeline" hidden>
+  <div class="bar">
+    <button id="play" class="primary">Play</button>
+    <span id="timeline-time" role="timer" aria-label="Time in the recording"></span>
+    <span class="gap"></span>
+    <label>Timeline shows <select id="timeline-value"></select></label>
+    <button id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+    <button id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+    <button id="zoom-all">Show all</button>
+    <button id="timeline-close">Close recording</button>
+  </div>
+  <div id="strip" tabindex="0" role="slider" aria-label="Position in the recording" aria-valuemin="0">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path></path></svg>
+    <div id="block" hidden></div>
+    <div id="cursor"></div>
+  </div>
+  <p>Click to go to a moment. Drag over a part to zoom in, here or in a graph. Drag the marked block to move it. Scroll here to zoom.</p>
+</section>
 <dialog id="picker" aria-labelledby="picker-title">
   <h2 id="picker-title">Choose live values</h2>
   <div class="bar">
@@ -88,6 +111,7 @@
     <button id="picker-none">Select none</button>
   </div>
   <div id="picker-list"></div>
+  <p id="picker-note" hidden>You are recording. A value is only saved while it is selected, so what you untick stops being saved.</p>
   <div class="bar">
     <span id="picker-count" role="status"></span>
     <span class="gap"></span>
@@ -97,5 +121,6 @@
 </dialog>
 <footer><span id="status" role="status">Ready</span><span class="gap"></span><span id="counts"></span></footer>
 <script src="app.js"></script>
+<script src="replay.js"></script>
 </body>
 </html>

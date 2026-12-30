@@ -42,11 +42,12 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 - **Graphs** of the last 60 seconds, one per value
 - **Fault codes:** stored, pending and permanent, with a description for common codes
 - **ECU info:** VIN, part number, software version, hardware number, hardware version, system name and calibration ID
-- Saving live values to a `.csv` file
+- Start, pause and stop a recording at any moment while connected
+- Saving live values to a `.csv` file, and playing it back with the same table and graphs, with a timeline to jump, select a block and zoom in
 
 ### Settings
 
-- Source, bit rate, Save to file, Graphs and the chosen values are remembered
+- Source, bit rate, Graphs and the chosen values are remembered
 - Listen only is not remembered: it starts on for a CAN adapter
 
 ### Safety

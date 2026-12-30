@@ -24,6 +24,7 @@ type App struct {
 	mu      sync.Mutex
 	cur     *connection
 	session int
+	dir     string // for recordings; empty: the standard folder
 }
 
 // connection is the running session. Its rights are checked here, so the
@@ -34,19 +35,19 @@ type connection struct {
 	mon     *monitor.Monitor // nil for an ELM327
 	link    obd.Link         // nil when requests are locked
 	reader  *obd.Reader      // nil when requests are locked
-	values  *valueLog        // nil when nothing is saved
+	rec     *recorder        // nil while playing a recording
 }
 
 // Started describes a session that has just begun.
 type Started struct {
 	Session int            `json:"session"`
-	File    string         `json:"file"` // empty when nothing is saved
 	Rights  adapter.Rights `json:"rights"`
 }
 
 type ended struct {
 	Session int    `json:"session"`
 	Error   string `json:"error"`
+	File    string `json:"file"` // the recording that ended with it
 }
 
 var errLocked = errors.New("this function is locked for the current connection")
@@ -55,7 +56,10 @@ func (a *App) startup(ctx context.Context) { a.ctx = ctx }
 
 func (a *App) shutdown(context.Context) { a.Stop() }
 
-func recordingsDir() (string, error) {
+func (a *App) recordingsDir() (string, error) {
+	if a.dir != "" {
+		return a.dir, nil
+	}
 	docs, err := windows.KnownFolderPath(windows.FOLDERID_Documents, 0)
 	if err != nil {
 		return "", err
@@ -78,8 +82,8 @@ func create(dir, name string) (*os.File, error) {
 	return os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 }
 
-// StartLive connects to an adapter and optionally saves everything.
-func (a *App) StartLive(id string, bitrate int, listenOnly, save bool) (Started, error) {
+// StartLive connects to an adapter. Saving starts with StartRecording.
+func (a *App) StartLive(id string, bitrate int, listenOnly bool) (Started, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.stopLocked()
@@ -87,32 +91,8 @@ func (a *App) StartLive(id string, bitrate int, listenOnly, save bool) (Started,
 	if err != nil {
 		return Started{}, err
 	}
-	c := &connection{rights: adapter.RightsFor(con.Kind, listenOnly), link: con.Link}
-	var file *os.File
+	c := &connection{rights: adapter.RightsFor(con.Kind, listenOnly), link: con.Link, rec: &recorder{}}
 	s := Started{Rights: c.rights}
-	if save {
-		dir, err := recordingsDir()
-		name := time.Now().Format("2006-01-02 15.04.05.000")
-		if err == nil && con.Bus != nil {
-			file, err = create(dir, name+".log")
-		}
-		c.values = &valueLog{path: filepath.Join(dir, name+".csv")}
-		if err == nil && con.Bus == nil {
-			err = c.values.open() // the only file of this session
-		}
-		if err != nil {
-			if con.Bus != nil {
-				con.Bus.Close()
-			} else {
-				con.Link.Close()
-			}
-			return Started{}, err
-		}
-		s.File = c.values.path
-		if file != nil {
-			s.File = file.Name()
-		}
-	}
 	a.session++
 	c.session, s.Session = a.session, a.session
 	if con.Bus != nil {
@@ -122,7 +102,7 @@ func (a *App) StartLive(id string, bitrate int, listenOnly, save bool) (Started,
 			l := obd.NewCANLink(func(f can.Frame) error { <-ready; return c.mon.Send(f) })
 			c.link, tap = l, l.Deliver
 		}
-		c.mon = a.watch(con.Bus, file, tap, c.session)
+		c.mon = a.watch(con.Bus, tap, c)
 		close(ready)
 	}
 	if c.link != nil {
@@ -143,15 +123,15 @@ func (a *App) Play(path string, speed float64) (Started, error) {
 	}
 	a.session++
 	c := &connection{session: a.session, rights: adapter.Rights{Traffic: true}}
-	c.mon = a.watch(src, nil, nil, c.session)
+	c.mon = a.watch(src, nil, c)
 	a.cur = c
 	return Started{Session: c.session, Rights: c.rights}, nil
 }
 
-func (a *App) watch(src can.Source, file *os.File, tap func(can.Frame), session int) *monitor.Monitor {
-	return monitor.Start(src, file, tap,
+func (a *App) watch(src can.Source, tap func(can.Frame), c *connection) *monitor.Monitor {
+	return monitor.Start(src, nil, tap,
 		func(b monitor.Batch) { a.emit("batch", b) },
-		func(err error) { a.emitEnded(session, err) })
+		func(err error) { a.emitEnded(c, err) })
 }
 
 func (a *App) emit(name string, data any) {
@@ -160,8 +140,12 @@ func (a *App) emit(name string, data any) {
 	}
 }
 
-func (a *App) emitEnded(session int, err error) {
-	e := ended{Session: session}
+// emitEnded completes a recording and tells the window that c is over.
+func (a *App) emitEnded(c *connection, err error) {
+	e := ended{Session: c.session}
+	if c.rec != nil {
+		e.File = c.rec.finish()
+	}
 	if err != nil {
 		e.Error = err.Error()
 	}
@@ -187,9 +171,8 @@ func (a *App) stopLocked() {
 	if c.mon != nil {
 		c.mon.Stop()
 	}
-	c.values.close()
 	if c.mon == nil {
-		a.emitEnded(c.session, nil)
+		a.emitEnded(c, nil)
 	}
 }
 
@@ -210,8 +193,7 @@ func (a *App) ask(do func(*connection) error) error {
 		if a.cur == c { // not already stopped by the user
 			a.cur = nil
 			c.link.Close()
-			c.values.close()
-			a.emitEnded(c.session, err)
+			a.emitEnded(c, err)
 		}
 		a.mu.Unlock()
 	}
@@ -235,13 +217,10 @@ func (a *App) Groups(ids []string) (out [][]string, err error) {
 func (a *App) ReadValues(ids []string) (out []obd.Reading, err error) {
 	err = a.ask(func(c *connection) error {
 		out, err = c.reader.Read(ids)
-		now := time.Now()
-		for _, r := range out {
-			if r.Error == "" && err == nil {
-				err = c.values.write(now, r.Name, r.Value, r.Unit)
-			}
+		if err != nil {
+			return err
 		}
-		return err
+		return c.rec.write(time.Now(), out)
 	})
 	return out, err
 }
@@ -260,20 +239,20 @@ func (a *App) Identify() (out []obd.Item, err error) {
 
 // ChooseRecording lets the user pick a file; it returns "" when cancelled.
 func (a *App) ChooseRecording() (string, error) {
-	dir, err := recordingsDir()
+	dir, err := a.recordingsDir()
 	if err != nil {
 		return "", err
 	}
 	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:            "Open a CAN recording",
+		Title:            "Open a recording",
 		DefaultDirectory: dir,
-		Filters:          []runtime.FileFilter{{DisplayName: "CAN recordings (*.log)", Pattern: "*.log"}},
+		Filters:          []runtime.FileFilter{{DisplayName: "Recordings (*.csv, *.log)", Pattern: "*.csv;*.log"}},
 	})
 }
 
 // ShowRecordings opens the folder with recordings in Explorer.
 func (a *App) ShowRecordings() error {
-	dir, err := recordingsDir()
+	dir, err := a.recordingsDir()
 	if err != nil {
 		return err
 	}

@@ -18,6 +18,7 @@ type valueLog struct {
 	mu     sync.Mutex
 	file   *os.File
 	closed bool
+	lines  int
 }
 
 func (l *valueLog) write(t time.Time, name string, v float64, unit string) error {
@@ -32,6 +33,7 @@ func (l *valueLog) write(t time.Time, name string, v float64, unit string) error
 	if err := l.open(); err != nil {
 		return err
 	}
+	l.lines++
 	return csv.NewWriter(l.file).WriteAll([][]string{{t.Format("2006-01-02 15:04:05.000"), name, strconv.FormatFloat(v, 'f', -1, 64), unit}})
 }
 

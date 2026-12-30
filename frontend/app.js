@@ -12,12 +12,15 @@ let lastEnded = 0;
 let busy = false;
 let paused = false;
 let view = "ids";
-let savedTo = "";
+let rec = null; // the recording: { file, paused, ms, since }
+let recBusy = false;
+let playingLog = false;
 let trace = [];
 let ids = new Map();
 let dirty = false;
 let sources = [];
 let rights = null; // of the running session
+let replay = null; // saved live values on screen, see replay.js
 let polling = 0; // changes to stop the current polling loop
 
 function status(text, bad) {
@@ -41,21 +44,31 @@ function lock(id, locked, why) {
 function controls() {
   const elm = selected()?.kind === "elm327";
   const free = !running && !busy;
-  $("start").textContent = running ? "Stop" : "Start";
+  $("start").textContent = running ? "Disconnect" : "Connect";
   $("start").classList.toggle("running", running);
   $("start").disabled = busy;
-  for (const id of ["source", "refresh", "save", "open", "speed"]) $(id).disabled = !free;
+  for (const id of ["source", "refresh", "open", "speed"]) $(id).disabled = !free;
   $("bitrate").disabled = $("listen").disabled = !free || elm;
   if (elm && free) $("listen").checked = false;
 
-  const now = running ? rights : expectedRights();
+  const now = running ? { ...rights } : expectedRights();
+  if (replay) now.requests = true; // keep the recording on screen
   const noTraffic = "Locked: an ELM327 cannot show raw CAN traffic. Use an SH-C31G.";
   lock("tab-ids", !now.traffic, noTraffic);
   lock("tab-trace", !now.traffic, noTraffic);
   lock("tab-car", !now.requests, "Locked: turn off Listen only to ask the car for data.");
-  for (const id of ["choose", "live", "faults", "identify"]) lock(id, !running || !now.requests, "Press Start first.");
+  for (const id of ["choose", "live", "faults", "identify"]) lock(id, !running || !now.requests, "Press Connect first.");
   if (!now.traffic && view !== "car") setView("car");
   if (!now.requests && view === "car") setView("ids");
+
+  const can = running && !recBusy && !playingLog;
+  lock("rec-start", !can || !!rec, rec ? "Already recording." : "Press Connect first.");
+  lock("rec-pause", !can || !rec, "No recording is running.");
+  lock("rec-stop", !can || !rec, "No recording is running.");
+  $("rec-pause").textContent = rec?.paused ? "Continue" : "Pause";
+  $("rec-pause").setAttribute("aria-pressed", !!rec?.paused);
+  $("recording").classList.toggle("on", !!rec && !rec.paused);
+  showRecTime();
 
   $("hint").hidden = running && !rights.requests;
   $("hint").textContent = elm
@@ -65,6 +78,29 @@ function controls() {
       : "Listen only: nothing is sent. Turn it off to unlock Car data.";
   $("warning").hidden = selected()?.kind !== "slcan";
 }
+
+const recorded = () => rec.ms + (rec.paused ? 0 : performance.now() - rec.since);
+
+// record does one thing with the recording at a time.
+async function record(what) {
+  if (recBusy || !running) return;
+  recBusy = true;
+  controls();
+  try {
+    await what();
+  } catch (err) {
+    status(String(err), true);
+  }
+  recBusy = false;
+  controls();
+}
+
+function showRecTime() {
+  if (!rec) return ($("rec-time").textContent = "");
+  const s = Math.floor(recorded() / 1000);
+  $("rec-time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}${rec.paused ? " paused" : ""}`;
+}
+setInterval(showRecTime, 250);
 
 const spaced = (hex) => hex.replace(/(..)(?=.)/g, "$1 ");
 
@@ -190,7 +226,7 @@ setInterval(() => {
   $("empty").hidden = trace.length > 0 || view === "car";
   $("empty").textContent = running
     ? "Listening, but nothing received yet. Many cars send little on the OBD port until something asks for data."
-    : "Choose a source and press Start.";
+    : "Choose a source and press Connect.";
   if (view === "ids") dirty = drawIds();
   else if (view === "trace") drawTrace();
 }, 100);
@@ -210,21 +246,23 @@ function setView(v) {
   $("empty").hidden = v === "car" || trace.length > 0;
 }
 
-async function begin(call, text) {
+async function begin(call, text, log = false) {
   if (busy) return;
+  playingLog = log;
+  rec = null;
   busy = true;
   controls();
+  closeReplay();
   clearData();
   clearCar();
   status("Connecting…");
   try {
     const s = await call();
     session = s.session;
-    savedTo = s.file;
     if (lastEnded < session) {
       running = true;
       rights = s.rights;
-      status(savedTo ? `${text} Saving to ${savedTo}` : text);
+      status(text);
     }
   } catch (err) {
     status(String(err), true);
@@ -242,7 +280,8 @@ function onEnded(e) {
   $("picker").close();
   stopPolling();
   dirty = true;
-  const file = savedTo ? ` Saved to ${savedTo}` : "";
+  rec = null;
+  const file = e.file ? ` Saved to ${e.file}` : "";
   status(e.error ? `Stopped: ${e.error}.${file}` : `Finished.${file}`, !!e.error);
   controls();
 }
@@ -259,6 +298,7 @@ function clearCar() {
   $("car-info").hidden = $("car-note").hidden = true;
   charts = [];
   $("charts").replaceChildren();
+  lines = new Map();
   $("charts").hidden = true;
   for (const id of ["values", "fault-list", "info-list"]) {
     $(id).hidden = true;
@@ -342,15 +382,16 @@ let regroup = false; // a value was removed; divide the rest again
 function removeValue(id) {
   const l = lines.get(id);
   if (!l) return;
-  remember("values", savedIds().filter((x) => x !== id));
+  if (!replay) remember("values", savedIds().filter((x) => x !== id));
   lines.delete(id);
   l.tr.remove();
   l.chart.el.remove();
   charts = charts.filter((c) => c !== l.chart);
   regroup = true;
   if (lines.size) return;
-  stopPolling();
   $("values").hidden = $("charts").hidden = true;
+  if (replay) return;
+  stopPolling();
   carStatus("No values left. Press Choose values… to pick some.");
 }
 
@@ -388,6 +429,7 @@ async function openPicker() {
   }
   $("picker-list").replaceChildren(...groups.values());
   $("picker-search").value = "";
+  $("picker-note").hidden = !rec || !polling;
   countPicked();
   $("picker").showModal();
 }
@@ -430,7 +472,7 @@ function newChart(v) {
   el.className = "chart";
   el.innerHTML = `<h3><b></b><span></span></h3><div class="plot"><span class="y hi"></span><span class="y lo"></span>
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path></path></svg>
-    <div class="cross" hidden></div><div class="tip" hidden></div></div><div class="x"><span>${WINDOW_S} s ago</span><span>now</span></div>`;
+    <button class="none" hidden></button><div class="at" hidden></div><div class="cross" hidden></div><div class="tip" hidden></div></div><div class="x"><span>${WINDOW_S} s ago</span><span>now</span></div>`;
   const q = (x) => el.querySelector(x);
   q("b").textContent = v.warning ? `${v.name} ⚠` : v.name;
   el.title = v.warning;
@@ -440,10 +482,33 @@ function newChart(v) {
     drawTip(c);
   };
   q(".plot").onpointerleave = () => { c.mouse = null; drawTip(c); };
+  replayMouse(c);
   return c;
 }
 
-const chartX = (c, t) => 1 - (c.end - t) / (WINDOW_S * 1000);
+const chartX = (c, t) => (replay ? (t - replay.from) / (replay.to - replay.from) : 1 - (c.end - t) / (WINDOW_S * 1000));
+
+// scaleOf returns the lowest and highest y of a graph, or null without points.
+function scaleOf(points) {
+  const ys = points.map((p) => p[1]).filter((y) => y !== null);
+  if (!ys.length) return null;
+  const lo = Math.min(...ys), hi = Math.max(...ys);
+  // Keep small noise small instead of blowing it up to the full height.
+  const pad = Math.max((hi - lo) * 0.1, Math.abs(hi) * 0.03, 0.01);
+  return [lo - pad, hi + pad];
+}
+
+function linePath(points, x, scale) {
+  if (!scale) return "";
+  const [lo, hi] = scale;
+  let d = "", pen = "M";
+  for (const [t, y] of points) {
+    if (y === null) { pen = "M"; continue; }
+    d += `${pen}${(x(t) * 100).toFixed(3)} ${(100 - ((y - lo) / (hi - lo)) * 100).toFixed(2)}`;
+    pen = "L";
+  }
+  return d;
+}
 
 // addPoint adds a reading; null marks a failed one and leaves a gap.
 function addPoint(c, x) {
@@ -460,23 +525,16 @@ setInterval(() => {
 }, 150);
 
 function drawChart(c) {
-  const ys = c.points.map((p) => p[1]).filter((y) => y !== null);
-  if (!ys.length) return;
-  let lo = Math.min(...ys), hi = Math.max(...ys);
-  // Keep small noise small instead of blowing it up to the full height.
-  const pad = Math.max((hi - lo) * 0.1, Math.abs(hi) * 0.03, 0.01);
-  lo -= pad;
-  hi += pad;
-  let d = "", pen = "M";
-  for (const [t, y] of c.points) {
-    if (y === null) { pen = "M"; continue; }
-    d += `${pen}${(chartX(c, t) * 100).toFixed(2)} ${(100 - ((y - lo) / (hi - lo)) * 100).toFixed(2)}`;
-    pen = "L";
+  if (c.data) {
+    c.points = pointsIn(c.data, replay.from, replay.to);
+    showMissing(c);
   }
-  c.q("path").setAttribute("d", d);
-  c.q(".hi").textContent = show(hi, c.v.unit);
-  c.q(".lo").textContent = show(lo, c.v.unit);
-  c.q("h3 span").textContent = `${show(ys.at(-1), c.v.unit)} ${c.v.unit}`;
+  const scale = scaleOf(c.points);
+  c.q("path").setAttribute("d", linePath(c.points, (t) => chartX(c, t), scale));
+  if (!scale) return drawTip(c);
+  c.q(".lo").textContent = show(scale[0], c.v.unit);
+  c.q(".hi").textContent = show(scale[1], c.v.unit);
+  if (!c.data) c.q("h3 span").textContent = `${show(c.points.findLast((p) => p[1] !== null)[1], c.v.unit)} ${c.v.unit}`;
   drawTip(c);
 }
 
@@ -484,7 +542,7 @@ function drawTip(c) {
   let best = null;
   if (c.mouse !== null)
     for (const p of c.points)
-      if (p[1] !== null && (!best || Math.abs(chartX(c, p[0]) - c.mouse) < Math.abs(chartX(c, best[0]) - c.mouse))) best = p;
+      if (p[1] !== null && chartX(c, p[0]) >= 0 && chartX(c, p[0]) <= 1 && (!best || Math.abs(chartX(c, p[0]) - c.mouse) < Math.abs(chartX(c, best[0]) - c.mouse))) best = p;
   const cross = c.q(".cross"), tip = c.q(".tip");
   cross.hidden = tip.hidden = !best;
   if (!best) return;
@@ -500,6 +558,33 @@ let charts = [];
 function showCharts() {
   $("charts").hidden = !$("graphs").checked || !charts.length;
   if (!$("charts").hidden) charts.forEach(drawChart);
+}
+
+// addLine makes the table row and the graph of one value.
+function addLine(id, v, group) {
+  const l = { v, chart: newChart(v), low: Infinity, high: -Infinity, last: 0, every: 0,
+    tr: row([v.name, "", "", "", v.unit, group, "", v.warning && `⚠ ${v.warning}`], [1, 2, 3, 5, 6]) };
+  const b = document.createElement("button");
+  b.textContent = "×";
+  b.title = "Remove this value";
+  b.setAttribute("aria-label", `Remove ${v.name}`);
+  b.onclick = () => removeValue(id);
+  const td = document.createElement("td");
+  td.append(b);
+  l.tr.append(td);
+  lines.set(id, l);
+  return l;
+}
+
+// showReading puts a value on screen; now is in ms.
+function showReading(l, x, now) {
+  const cells = l.tr.cells;
+  l.low = Math.min(l.low, x);
+  l.high = Math.max(l.high, x);
+  [x, l.low, l.high].forEach((y, n) => (cells[n + 1].textContent = show(y, l.v.unit)));
+  if (l.last) l.every = l.every ? l.every * 0.9 + (now - l.last) * 0.1 : now - l.last;
+  l.last = now;
+  cells[6].textContent = l.every ? Math.round(l.every) : "";
 }
 
 async function poll() {
@@ -528,21 +613,7 @@ async function poll() {
   if (!active()) return;
   lines = new Map();
   regroup = false;
-  for (const v of list) {
-    const g = groups.findIndex((ids) => ids.includes(v.id));
-    lines.set(v.id, { v, chart: newChart(v), low: Infinity, high: -Infinity, last: 0, every: 0,
-      tr: row([v.name, "", "", "", v.unit, g + 1, "", v.warning && `⚠ ${v.warning}`], [1, 2, 3, 5, 6]) });
-  }
-  for (const [id, l] of lines) {
-    const b = document.createElement("button");
-    b.textContent = "×";
-    b.title = "Remove this value";
-    b.setAttribute("aria-label", `Remove ${l.v.name}`);
-    b.onclick = () => removeValue(id);
-    const td = document.createElement("td");
-    td.append(b);
-    l.tr.append(td);
-  }
+  for (const v of list) addLine(v.id, v, groups.findIndex((ids) => ids.includes(v.id)) + 1);
   const all = [...lines.values()];
   $("values").tBodies[0].replaceChildren(...all.map((l) => l.tr));
   $("values").hidden = false;
@@ -577,19 +648,13 @@ async function poll() {
         for (const r of readings) {
           const l = lines.get(r.id);
           if (!l) continue; // just removed
-          const cells = l.tr.cells;
           if (r.error) {
             failed = `${l.v.name}: ${r.error}`;
-            cells[1].textContent = "–";
+            l.tr.cells[1].textContent = "–";
             addPoint(l.chart, null);
             continue;
           }
-          l.low = Math.min(l.low, r.value);
-          l.high = Math.max(l.high, r.value);
-          [r.value, l.low, l.high].forEach((x, n) => (cells[n + 1].textContent = show(x, l.v.unit)));
-          if (l.last) l.every = l.every ? l.every * 0.9 + (now - l.last) * 0.1 : now - l.last;
-          l.last = now;
-          cells[6].textContent = l.every ? Math.round(l.every) : "";
+          showReading(l, r.value, now);
           addPoint(l.chart, r.value);
         }
       } catch (err) {
@@ -651,21 +716,45 @@ function sourceChanged() {
 $("start").onclick = () => {
   if (running) return api().Stop();
   const name = $("source").selectedOptions[0]?.text;
-  begin(() => api().StartLive($("source").value, Number($("bitrate").value), $("listen").checked, $("save").checked), `Connected: ${name}.`);
+  begin(() => api().StartLive($("source").value, Number($("bitrate").value), $("listen").checked), `Connected: ${name}.`);
 };
+let choosing = false; // a second file dialog on top of the first crashes the window library
 $("open").onclick = async () => {
+  if (choosing) return;
+  choosing = true;
   try {
     const path = await api().ChooseRecording();
-    if (path) begin(() => api().Play(path, Number($("speed").value)), `Playing ${path} on screen only.`);
+    if (path.toLowerCase().endsWith(".csv")) openValues(path);
+    else if (path) begin(() => api().Play(path, Number($("speed").value)), `Playing ${path} on screen only.`, true);
   } catch (err) {
     status(String(err), true);
+  } finally {
+    choosing = false;
   }
 };
 $("folder").onclick = () => api().ShowRecordings().catch((err) => status(String(err), true));
 $("refresh").onclick = refresh;
 $("source").onchange = () => { remember("source", $("source").value); sourceChanged(); };
 $("bitrate").onchange = () => remember("bitrate", $("bitrate").value);
-$("save").onchange = () => remember("save", $("save").checked);
+$("rec-start").onclick = () => record(async () => {
+  const file = await api().StartRecording();
+  rec = { file, paused: false, ms: 0, since: performance.now() };
+  status(`Recording to ${file}`);
+  // An ELM327 only has something to record while live values are read.
+  if (!rights.traffic && !polling) poll();
+});
+$("rec-pause").onclick = () => record(async () => {
+  await api().PauseRecording(!rec.paused);
+  rec.ms = recorded();
+  rec.since = performance.now();
+  rec.paused = !rec.paused;
+  status(rec.paused ? `Recording paused: ${rec.file}` : `Recording to ${rec.file}`);
+});
+$("rec-stop").onclick = () => record(async () => {
+  rec = null;
+  const file = await api().StopRecording();
+  status(file ? `Saved to ${file}` : "Nothing was recorded, so no file was kept.");
+});
 $("graphs").onchange = () => { remember("graphs", $("graphs").checked); showCharts(); };
 $("interval").onchange = () => remember("interval", $("interval").value);
 $("choose").onclick = openPicker;
@@ -697,7 +786,6 @@ $("pause").onclick = () => {
 window.runtime.EventsOn("batch", onBatch);
 window.runtime.EventsOn("ended", onEnded);
 $("bitrate").value = recall("bitrate", "500000");
-$("save").checked = recall("save", true);
 $("graphs").checked = recall("graphs", true);
 $("interval").value = recall("interval", "0");
 refresh();

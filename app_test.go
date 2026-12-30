@@ -20,7 +20,7 @@ func TestLocks(t *testing.T) {
 		{"sim-elm", false, false, true},
 	} {
 		a := &App{}
-		s, err := a.StartLive(c.id, 500000, c.listen, false)
+		s, err := a.StartLive(c.id, 500000, c.listen)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +50,7 @@ func TestLocks(t *testing.T) {
 		}
 	}
 	a := &App{}
-	if _, err := a.StartLive("sim-elm", 500000, true, false); err == nil || !strings.Contains(err.Error(), "listen only") {
+	if _, err := a.StartLive("sim-elm", 500000, true); err == nil || !strings.Contains(err.Error(), "listen only") {
 		t.Errorf("ELM327 in listen-only mode: %v", err)
 	}
 }
