@@ -34,6 +34,21 @@ func (c car) reply(req []byte) [][]byte {
 	if len(req) == 0 {
 		return nil
 	}
+	n := map[byte]int{0x01: 1, 0x22: 2}[req[0]]
+	if n > 0 && len(req) > 1+n && (len(req)-1)%n == 0 {
+		// Several questions in one: skip what is not known.
+		all := []byte{req[0] + 0x40}
+		for i := 1; i < len(req); i += n {
+			m := c.reply(append([]byte{req[0]}, req[i:i+n]...))
+			if last := m[len(m)-1]; last[0] != 0x7F {
+				all = append(all, last[1:]...)
+			}
+		}
+		if len(all) == 1 {
+			return refuse(0x31)
+		}
+		return [][]byte{all}
+	}
 	switch {
 	case req[0] == 0x01 && len(req) == 2:
 		rpm := binary.BigEndian.AppendUint16(nil, c.rpm(now))
@@ -72,6 +87,16 @@ func (c car) reply(req []byte) [][]byte {
 			return append(refuse(0x78), ok([]byte("SIM907309  ")...)...)
 		case 0xF197:
 			return ok([]byte("Simulated engine")...)
+		case 0x11F0: // follows the engine speed: 100 to 220 kPa
+			return ok(binary.BigEndian.AppendUint16(nil, uint16(100+float64(c.rpm(now)/4-800)*0.06)*128)...)
+		case 0xF433:
+			return ok(101)
+		case 0x11BD:
+			return ok(0x0E, 0x61) // 95.0 °C
+		case 0x1010:
+			return ok(0x03, 0xE8) // 100 Nm
+		case 0x177D:
+			return ok(0xFF, 0xFF, 0xFF) // not plausible
 		}
 		return refuse(0x31)
 	}
@@ -295,6 +320,9 @@ func (e *ELM) handle(line string) string {
 		return "OK"
 	case strings.HasPrefix(line, "AT"):
 		return "OK"
+	}
+	if len(line)%2 == 1 { // the last digit is the number of lines to wait for
+		line = line[:len(line)-1]
 	}
 	var req []byte
 	if _, err := fmt.Sscanf(line, "%X", &req); err != nil {

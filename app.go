@@ -33,6 +33,7 @@ type connection struct {
 	rights  adapter.Rights
 	mon     *monitor.Monitor // nil for an ELM327
 	link    obd.Link         // nil when requests are locked
+	reader  *obd.Reader      // nil when requests are locked
 	values  *valueLog        // nil when nothing is saved
 }
 
@@ -124,6 +125,9 @@ func (a *App) StartLive(id string, bitrate int, listenOnly, save bool) (Started,
 		c.mon = a.watch(con.Bus, file, tap, c.session)
 		close(ready)
 	}
+	if c.link != nil {
+		c.reader = obd.NewReader(c.link)
+	}
 	a.cur = c
 	return s, nil
 }
@@ -214,23 +218,32 @@ func (a *App) ask(do func(*connection) error) error {
 	return err
 }
 
-// Values lists the live values that the car offers.
-func (a *App) Values() (out []obd.Value, err error) {
-	err = a.ask(func(c *connection) error { out, err = obd.Supported(c.link); return err })
+// Car finds out which car this is and which live values it offers.
+func (a *App) Car() (out obd.Car, err error) {
+	err = a.ask(func(c *connection) error { out, err = c.reader.Detect(); return err })
 	return out, err
 }
 
-// ReadValue reads one live value.
-func (a *App) ReadValue(pid uint8) (v float64, err error) {
+// Groups divides live values over requests. The values in one group are
+// measured at the same moment.
+func (a *App) Groups(ids []string) (out [][]string, err error) {
+	err = a.ask(func(c *connection) error { out = c.reader.Groups(ids); return nil })
+	return out, err
+}
+
+// ReadValues reads one group of live values.
+func (a *App) ReadValues(ids []string) (out []obd.Reading, err error) {
 	err = a.ask(func(c *connection) error {
-		d, x, err := obd.Read(c.link, pid)
-		if err != nil {
-			return err
+		out, err = c.reader.Read(ids)
+		now := time.Now()
+		for _, r := range out {
+			if r.Error == "" && err == nil {
+				err = c.values.write(now, r.Name, r.Value, r.Unit)
+			}
 		}
-		v = x
-		return c.values.write(time.Now(), d.Name, x, d.Unit)
+		return err
 	})
-	return v, err
+	return out, err
 }
 
 // Faults reads the fault codes of the engine.

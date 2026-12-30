@@ -18,6 +18,8 @@ type ELM struct {
 	port    io.ReadWriteCloser
 	mu      sync.Mutex
 	stale   bool // an earlier reply may still arrive
+	misses  int  // times that the number of lines did not work
+	noCount bool // does not know the number of expected lines
 	closed  atomic.Bool
 	Version string
 }
@@ -133,7 +135,41 @@ func (e *ELM) Request(req []byte) ([]byte, error) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	lines, err := e.command(fmt.Sprintf("%X", req), maxWait)
+	return e.ask(req, "")
+}
+
+// RequestSized is a faster Request for when the length of the reply is known.
+// The ELM327 then stops waiting for more as soon as it has everything.
+func (e *ELM) RequestSized(req []byte, size int) ([]byte, error) {
+	if !Allowed(req) {
+		return nil, ErrNotAllowed
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	frames := 1
+	if size > 7 {
+		frames += (size - 6 + 6) / 7
+	}
+	if !e.noCount && frames <= 9 {
+		m, err := e.ask(req, fmt.Sprint(frames))
+		var refused Refused
+		if err == nil || errors.As(err, &refused) || errors.Is(err, ErrLost) || errors.Is(err, errTimeout) {
+			return m, err
+		}
+		// "Please wait" also counts as a line, and some copies do not know
+		// the number at all. Then ask the slow way.
+		if m, err = e.ask(req, ""); err == nil {
+			if e.misses++; e.misses >= 5 {
+				e.noCount = true
+			}
+		}
+		return m, err
+	}
+	return e.ask(req, "")
+}
+
+func (e *ELM) ask(req []byte, count string) ([]byte, error) {
+	lines, err := e.command(fmt.Sprintf("%X", req)+count, maxWait)
 	if err != nil {
 		return nil, err
 	}

@@ -41,16 +41,42 @@ func TestBothLinks(t *testing.T) {
 	}
 	for name, l := range map[string]obd.Link{"can": c, "elm": e} {
 		t.Run(name, func(t *testing.T) {
-			vs, err := obd.Supported(l)
-			if err != nil || len(vs) != 15 {
-				t.Fatalf("%d values, %v", len(vs), err)
+			r := obd.NewReader(l)
+			car, err := r.Detect()
+			if err != nil || car.Maker != "Volkswagen" || car.Engine != "Simulated engine" || car.Checked || !car.Grouping || len(car.Values) != 21 {
+				t.Fatalf("%+v, %v", car, err)
 			}
-			for _, v := range vs {
-				if _, x, err := obd.Read(l, v.PID); err != nil {
-					t.Errorf("%s: %v", v.Name, err)
-				} else if v.PID == 0x0C && (x < 790 || x > 2810) || v.PID == 0x05 && x != 90 || v.PID == 0x42 && x != 14.2 {
-					t.Errorf("%s = %v", v.Name, x)
+			var ids []string
+			for _, v := range car.Values {
+				ids = append(ids, v.ID)
+			}
+			groups := r.Groups(ids)
+			if len(groups) != 5 { // 15 PIDs and 4 identifiers
+				t.Errorf("%d groups: %q", len(groups), groups)
+			}
+			got := map[string]float64{}
+			for _, g := range groups {
+				rs, err := r.Read(g)
+				if err != nil {
+					t.Fatal(err)
 				}
+				for _, x := range rs {
+					if x.Error != "" {
+						t.Errorf("%s: %s", x.Name, x.Error)
+					}
+					got[x.ID] = x.Value
+				}
+			}
+			for id, want := range map[string]float64{"01:05": 90, "01:42": 14.2, "22:11BD": 95, "22:1010": 100, "boost-map": 0.39} {
+				if d := got[id] - want; len(got) != 21 || d > 0.051 || d < -0.051 {
+					t.Errorf("%s = %v", id, got[id])
+				}
+			}
+			if x := got["01:0C"]; x < 790 || x > 2810 {
+				t.Errorf("engine speed %v", x)
+			}
+			if x := got["boost"]; x < -0.02 || x > 1.21 {
+				t.Errorf("boost %v", x)
 			}
 			fs, err := obd.Faults(l)
 			if err != nil || !reflect.DeepEqual(fs, []obd.Fault{{"P0300", "Stored", "Misfires in several cylinders"}, {"U0100", "Stored", "No communication with the engine control unit"}}) {
@@ -73,7 +99,7 @@ func TestOnlyReadRequests(t *testing.T) {
 	bus.Requests = func([]byte) { sent++ }
 	before := len(port.Lines)
 	bad := [][]byte{nil, {}, {0x01}, {0x04}, {0x08, 1}, {0x09, 0x0A}, {0x10, 0x03}, {0x11, 0x01}, {0x14, 0xFF, 0xFF, 0xFF},
-		{0x22, 0x01, 0x00}, {0x23, 0x11, 0}, {0x27, 0x01}, {0x2E, 0xF1, 0x90}, {0x2F, 1, 2}, {0x31, 1, 2}, {0x34, 0}, {0x35, 0}, {0x36, 1}, {0x3D, 1}, {0x22, 0xF1, 0x87, 0xF1}}
+		{0x22, 0x01, 0x00}, {0x23, 0x11, 0}, {0x27, 0x01}, {0x2E, 0xF1, 0x90}, {0x2F, 1, 2}, {0x31, 1, 2}, {0x34, 0}, {0x35, 0}, {0x36, 1}, {0x3D, 1}, {0x22, 0xF1, 0x87, 0xF1}, {0x22, 0xF1, 0x87, 0xF1, 0x90}, {0x01, 1, 2, 3, 4, 5, 6, 7}, {0x22, 0x11, 0xF0, 0x11, 0xBD, 0x11, 0xCE, 0x11, 0xD7}}
 	for _, req := range bad {
 		for _, l := range []obd.Link{c, e} {
 			if _, err := l.Request(req); err != obd.ErrNotAllowed {
@@ -107,7 +133,7 @@ func TestELMRecoversAfterSilence(t *testing.T) {
 		t.Error("no error from a silent adapter")
 	}
 	port.Mute = false
-	if _, _, err := obd.Read(l, 0x0C); err != nil {
+	if _, err := l.Request([]byte{0x01, 0x0C}); err != nil {
 		t.Errorf("after recovery: %v", err)
 	}
 	port.Close()

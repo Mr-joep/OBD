@@ -32,13 +32,12 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 
 ### Car data (engine only)
 
-- **Pick menu** with the values that this car offers, by group, with search. Fewer values update faster; the choice is remembered
-- **Live values**, 36 in total, with lowest and highest:
-  - engine: speed, load, ignition timing, torque
-  - air and throttle: pressures, air mass flow, throttle and pedal positions
-  - temperatures: coolant, oil, intake air, outside, catalyst
-  - fuel and exhaust: fuel trims, lambda, oxygen sensor, rail pressure, consumption, fuel level
-  - other: voltage, distance and warm-ups since faults were cleared
+- **Car check** after connecting: make, model, year, engine and control unit, and which values it supports
+- **Pick menu** with only the values that this car offers, by group, with search. The choice is remembered
+- **Standard live values** (any OBD-II car): engine speed, load, ignition timing, pressures, throttle, temperatures, fuel trims, lambda and more
+- **VAG live values** (Volkswagen, Audi, Skoda, SEAT, Cupra): boost, oil temperature, oil pressure and level, torque, camshafts, fuel pressure, exhaust temperature, misfires and early ignition per cylinder
+- **Groups:** up to 6 standard or 3 VAG values per request, measured at the same moment
+- **Sample time:** as fast as possible, or fixed from 0.1 to 5 seconds. The real sample time is shown per value
 - **Graphs** of the last 60 seconds, one per value
 - **Fault codes:** stored, pending and permanent, with a description for common codes
 - **ECU info:** VIN, part number, software version, hardware number, hardware version, system name and calibration ID

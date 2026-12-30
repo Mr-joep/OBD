@@ -59,7 +59,9 @@ Use an OBD2 male plug with open wires. No other electronics are needed.
 | Trace | Every message, newest first; messages sent by the app are blue |
 | Car data | Live values with graphs, fault codes and ECU info |
 
-In **Car data**, press **Choose values…** to pick what to read. Fewer values update faster.
+In **Car data**, press **Choose values…** to pick what to read. Fewer values update faster. Values in the same group are measured at the same moment.
+
+The VAG values come from the public [OBDb](https://github.com/OBDb) lists and were tested on one engine control unit, 05E907309. On others the app shows a warning.
 
 **Seeing no traffic?** Many cars send little to the OBD2 port until something asks for data.
 

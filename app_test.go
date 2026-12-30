@@ -30,8 +30,8 @@ func TestLocks(t *testing.T) {
 		if (a.cur.mon != nil) != c.traffic {
 			t.Errorf("%+v: traffic lock", c)
 		}
-		_, e1 := a.Values()
-		_, e2 := a.ReadValue(0x0C)
+		_, e1 := a.Car()
+		_, e2 := a.ReadValues([]string{"01:0C", "01:05"})
 		_, e3 := a.Faults()
 		_, e4 := a.Identify()
 		for _, err := range []error{e1, e2, e3, e4} {

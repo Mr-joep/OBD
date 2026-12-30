@@ -53,16 +53,25 @@
     <tbody></tbody>
   </table>
   <section id="car" hidden>
+    <p id="car-info" role="status" hidden></p>
+    <p id="car-note" hidden></p>
     <p>
       <button id="choose">Choose values…</button>
       <button id="live" aria-pressed="false">Read live values</button>
       <button id="faults">Read fault codes</button>
       <button id="identify">Read ECU info</button>
+      <label>Sample time
+        <select id="interval">
+          <option value="0">Fastest</option><option value="100">0.1 s</option><option value="250">0.25 s</option>
+          <option value="500">0.5 s</option><option value="1000">1 s</option><option value="2000">2 s</option><option value="5000">5 s</option>
+        </select>
+      </label>
       <label><input type="checkbox" id="graphs" checked> Graphs</label>
+      <span id="rate" role="status"></span>
       <span id="car-status" role="status"></span>
     </p>
     <table id="values" hidden>
-      <thead><tr><th>Value</th><th class="num">Now</th><th class="num">Lowest</th><th class="num">Highest</th><th>Unit</th></tr></thead>
+      <thead><tr><th>Value</th><th class="num">Now</th><th class="num">Lowest</th><th class="num">Highest</th><th>Unit</th><th class="num" title="Values in the same group are measured at the same moment">Group</th><th class="num">Every (ms)</th><th></th></tr></thead>
       <tbody></tbody>
     </table>
     <div id="charts" hidden></div>

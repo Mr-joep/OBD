@@ -47,19 +47,34 @@ func Allowed(req []byte) bool {
 	case len(req) == 1:
 		// Stored, pending and permanent fault codes. Clearing is 04: not here.
 		return req[0] == 0x03 || req[0] == 0x07 || req[0] == 0x0A
-	case len(req) == 2 && req[0] == 0x01:
-		return true // current values
+	case len(req) >= 2 && len(req) <= 1+maxPIDs && req[0] == 0x01:
+		return true // current values, one or several
 	case len(req) == 2 && req[0] == 0x09:
 		return req[1] == 0x02 || req[1] == 0x04 // VIN, calibration ID
-	case len(req) == 3 && req[0] == 0x22:
-		for _, d := range identifiers {
-			if d.did == uint16(req[1])<<8|uint16(req[2]) {
-				return true
+	case len(req) >= 3 && len(req) <= 1+2*maxDIDs && len(req)%2 == 1 && req[0] == 0x22:
+		for i := 1; i < len(req); i += 2 {
+			if !readable[uint16(req[i])<<8|uint16(req[i+1])] {
+				return false
 			}
 		}
+		return true
 	}
 	return false
 }
+
+// readable holds every identifier that may be read with service 22.
+var readable = func() map[uint16]bool {
+	m := map[uint16]bool{}
+	for _, d := range identifiers {
+		m[d.did] = true
+	}
+	for _, v := range vagValues {
+		for _, p := range v.parts {
+			m[p.id] = true
+		}
+	}
+	return m
+}()
 
 // match checks whether msg answers req. final is false for "please wait" and
 // for messages that belong to another request.
@@ -70,7 +85,19 @@ func match(req, msg []byte) (final bool, err error) {
 		}
 		return true, Refused{msg[2]}
 	}
-	if len(msg) < len(req) || msg[0] != req[0]+0x40 {
+	if len(msg) < 2 || msg[0] != req[0]+0x40 {
+		return false, nil
+	}
+	if n := idSize(req[0]); (req[0] == 0x01 || req[0] == 0x22) && len(req) > 1+n {
+		// Several questions at once: the car skips what it does not know.
+		for i := 1; i < len(req) && len(msg) > n; i += n {
+			if string(msg[1:1+n]) == string(req[i:i+n]) {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	if len(msg) < len(req) {
 		return false, nil
 	}
 	for i := 1; i < len(req); i++ {
@@ -79,121 +106,6 @@ func match(req, msg []byte) (final bool, err error) {
 		}
 	}
 	return true, nil
-}
-
-// Value describes a live value.
-type Value struct {
-	PID  uint8  `json:"pid"`
-	Name string `json:"name"`
-	Unit string `json:"unit"`
-	// Group is the heading in the pick menu.
-	Group string `json:"group"`
-	size  int
-	calc  func(d []byte) float64
-}
-
-func a(d []byte) float64  { return float64(d[0]) }
-func ab(d []byte) float64 { return float64(d[0])*256 + float64(d[1]) }
-
-func percent(d []byte) float64 { return a(d) * 100 / 255 }
-func celsius(d []byte) float64 { return a(d) - 40 }
-func trim(d []byte) float64    { return a(d)*100/128 - 100 }
-func lambda(d []byte) float64  { return ab(d) / 32768 }
-
-// values are the standard OBD-II values that the app can decode. A car offers
-// only some of them.
-var values = []Value{
-	{0x0C, "Engine speed", "rpm", "Engine", 2, func(d []byte) float64 { return ab(d) / 4 }},
-	{0x0D, "Vehicle speed", "km/h", "Engine", 1, a},
-	{0x04, "Engine load", "%", "Engine", 1, percent},
-	{0x43, "Absolute engine load", "%", "Engine", 2, func(d []byte) float64 { return ab(d) * 100 / 255 }},
-	{0x0E, "Ignition timing", "° before TDC", "Engine", 1, func(d []byte) float64 { return a(d)/2 - 64 }},
-	{0x61, "Requested torque", "%", "Engine", 1, func(d []byte) float64 { return a(d) - 125 }},
-	{0x62, "Actual torque", "%", "Engine", 1, func(d []byte) float64 { return a(d) - 125 }},
-	{0x63, "Reference torque", "Nm", "Engine", 2, ab},
-	{0x1F, "Time since engine start", "s", "Engine", 2, ab},
-
-	{0x0B, "Intake manifold pressure", "kPa", "Air and throttle", 1, a},
-	{0x33, "Outside air pressure", "kPa", "Air and throttle", 1, a},
-	{0x10, "Air mass flow", "g/s", "Air and throttle", 2, func(d []byte) float64 { return ab(d) / 100 }},
-	{0x11, "Throttle position", "%", "Air and throttle", 1, percent},
-	{0x45, "Relative throttle position", "%", "Air and throttle", 1, percent},
-	{0x47, "Throttle position B", "%", "Air and throttle", 1, percent},
-	{0x4C, "Requested throttle position", "%", "Air and throttle", 1, percent},
-	{0x49, "Accelerator pedal D", "%", "Air and throttle", 1, percent},
-	{0x4A, "Accelerator pedal E", "%", "Air and throttle", 1, percent},
-
-	{0x05, "Coolant temperature", "°C", "Temperatures", 1, celsius},
-	{0x5C, "Oil temperature", "°C", "Temperatures", 1, celsius},
-	{0x0F, "Intake air temperature", "°C", "Temperatures", 1, celsius},
-	{0x46, "Outside temperature", "°C", "Temperatures", 1, celsius},
-	{0x3C, "Catalyst temperature", "°C", "Temperatures", 2, func(d []byte) float64 { return ab(d)/10 - 40 }},
-
-	{0x06, "Short-term fuel trim", "%", "Fuel and exhaust", 1, trim},
-	{0x07, "Long-term fuel trim", "%", "Fuel and exhaust", 1, trim},
-	{0x34, "Measured lambda", "λ", "Fuel and exhaust", 4, lambda},
-	{0x44, "Requested lambda", "λ", "Fuel and exhaust", 2, lambda},
-	{0x15, "Oxygen sensor after catalyst", "V", "Fuel and exhaust", 2, func(d []byte) float64 { return a(d) / 200 }},
-	{0x23, "Fuel rail pressure", "bar", "Fuel and exhaust", 2, func(d []byte) float64 { return ab(d) / 10 }},
-	{0x5E, "Fuel consumption", "L/h", "Fuel and exhaust", 2, func(d []byte) float64 { return ab(d) / 20 }},
-	{0x2E, "Tank ventilation valve", "%", "Fuel and exhaust", 1, percent},
-	{0x2F, "Fuel level", "%", "Fuel and exhaust", 1, percent},
-
-	{0x42, "Control unit voltage", "V", "Other", 2, func(d []byte) float64 { return ab(d) / 1000 }},
-	{0x21, "Distance with warning light on", "km", "Other", 2, ab},
-	{0x31, "Distance since faults cleared", "km", "Other", 2, ab},
-	{0x30, "Warm-ups since faults cleared", "times", "Other", 1, a},
-}
-
-// Supported returns the known values that this car offers.
-func Supported(l Link) ([]Value, error) {
-	have := map[uint8]bool{}
-	for base := 0; base <= 0x60; base += 0x20 {
-		r, err := l.Request([]byte{0x01, byte(base)})
-		var refused Refused
-		if base > 0 && errors.As(err, &refused) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		if len(r) < 6 {
-			return nil, fmt.Errorf("unexpected reply % X", r)
-		}
-		for i := 0; i < 32; i++ {
-			if r[2+i/8]&(0x80>>(i%8)) != 0 {
-				have[uint8(base+i+1)] = true
-			}
-		}
-		if !have[uint8(base+0x20)] {
-			break // the next group does not exist
-		}
-	}
-	out := []Value{}
-	for _, v := range values {
-		if have[v.PID] {
-			out = append(out, v)
-		}
-	}
-	return out, nil
-}
-
-// Read reads one live value.
-func Read(l Link, pid uint8) (Value, float64, error) {
-	for _, v := range values {
-		if v.PID != pid {
-			continue
-		}
-		r, err := l.Request([]byte{0x01, pid})
-		if err != nil {
-			return v, 0, err
-		}
-		if len(r) < 2+v.size {
-			return v, 0, fmt.Errorf("unexpected reply % X", r)
-		}
-		return v, v.calc(r[2:]), nil
-	}
-	return Value{}, 0, fmt.Errorf("unknown value %02X", pid)
 }
 
 // Fault is a stored fault code.
@@ -242,14 +154,17 @@ type Item struct {
 	Text string `json:"text"`
 }
 
+const notAvailable = "not available"
+
 // Identify reads who the engine control unit is.
 func Identify(l Link) ([]Item, error) {
 	out := []Item{}
 	add := func(name string, req []byte, skip int) error {
 		r, err := l.Request(req)
 		var refused Refused
-		if errors.As(err, &refused) {
-			out = append(out, Item{name, "not available"})
+		// Other makes may stay silent on service 22.
+		if errors.As(err, &refused) || req[0] == 0x22 && errors.Is(err, ErrNoAnswer) {
+			out = append(out, Item{name, notAvailable})
 			return nil
 		}
 		if err != nil {

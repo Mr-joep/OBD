@@ -232,6 +232,7 @@ async function begin(call, text) {
   busy = false;
   dirty = true;
   controls();
+  if (running && rights.requests) askOffered().catch((err) => { if (running) carStatus(String(err), true); });
 }
 
 function onEnded(e) {
@@ -253,8 +254,9 @@ function carStatus(text, bad) {
 
 function clearCar() {
   stopPolling();
-  offered = null;
-  readMs = 0;
+  car = offered = detecting = null;
+  groupMs = 0;
+  $("car-info").hidden = $("car-note").hidden = true;
   charts = [];
   $("charts").replaceChildren();
   $("charts").hidden = true;
@@ -278,11 +280,12 @@ function row(texts, numbers = []) {
 
 function stopPolling() {
   polling = 0;
+  $("rate").textContent = "";
   $("live").setAttribute("aria-pressed", false);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const show = (v, unit) => (Number.isInteger(v) ? String(v) : v.toFixed(unit === "λ" ? 3 : unit === "V" ? 2 : 1));
+const show = (v, unit) => (Number.isInteger(v) ? String(v) : v.toFixed(unit === "λ" ? 3 : unit === "V" || unit === "bar" ? 2 : 1));
 
 // Settings that survive a restart. Listen only is left out on purpose: it
 // always starts in the safe position.
@@ -291,23 +294,46 @@ const recall = (key, other) => {
 };
 const remember = (key, v) => localStorage.setItem(key, JSON.stringify(v));
 
+let car = null; // what the app found out about this car
+let detecting = null; // the running question, shared by everyone who waits
 let offered = null; // values that this car offers; null until asked
-let readMs = 0; // average time of one reading
+let groupMs = 0; // average time to read one group
+
+async function detect() {
+  const s = session;
+  carStatus("Checking which car this is and what it supports…");
+  const found = await api().Car();
+  if (s !== session || !running) throw "stopped";
+  car = found;
+  offered = found.values;
+  carStatus(offered.length ? "" : "This car offers none of the known values.");
+  const name = [found.maker, found.model].filter(Boolean).join(" ") || "Unknown car";
+  $("car-info").textContent = [name, found.year || "", found.engine && `engine ${found.engine}`, found.ecu && `ECU ${found.ecu}`,
+    found.software && `software ${found.software}`, `${offered.length} live values`, found.grouping ? "" : "no grouping"].filter(Boolean).join(" · ");
+  $("car-info").hidden = false;
+  const maker = offered.some((v) => v.id === "boost" || v.id.startsWith("22:"));
+  $("car-note").hidden = !maker || found.checked;
+  $("car-note").textContent = "The VAG values were not tested on this engine control unit. Compare them with another tool before you rely on them.";
+  return offered;
+}
 
 async function askOffered() {
   if (offered) return offered;
-  const s = session;
-  carStatus("Asking which values this car offers…");
-  const list = await api().Values();
-  if (s !== session || !running) throw "stopped";
-  carStatus(list.length ? "" : "This car offers none of the known values.");
-  return (offered = list);
+  const mine = (detecting ??= detect());
+  try {
+    return await mine;
+  } finally {
+    if (detecting === mine) detecting = null;
+  }
 }
 
 const picked = () => {
-  const pids = recall("values", []);
-  return (offered || []).filter((v) => pids.includes(v.pid));
+  // Older versions saved only the number of a standard value.
+  const ids = recall("values", []).map((v) => (typeof v === "number" ? `01:${v.toString(16).toUpperCase().padStart(2, "0")}` : v));
+  return (offered || []).filter((v) => ids.includes(v.id));
 };
+
+const GROUPS = ["Engine", "Turbo and air", "Oil", "Temperatures", "Fuel and exhaust", "Misfires and early ignition", "Throttle and pedal", "Other"];
 
 async function openPicker() {
   const s = session;
@@ -318,9 +344,9 @@ async function openPicker() {
     return;
   }
   if (!offered.length || $("picker").open) return;
-  const on = new Set(picked().map((v) => v.pid));
+  const on = new Set(picked().map((v) => v.id));
   const groups = new Map();
-  for (const v of offered) {
+  for (const v of [...offered].sort((x, y) => GROUPS.indexOf(x.group) - GROUPS.indexOf(y.group))) {
     if (!groups.has(v.group)) {
       const set = document.createElement("fieldset");
       const title = document.createElement("legend");
@@ -332,8 +358,8 @@ async function openPicker() {
     const box = document.createElement("input");
     const unit = document.createElement("small");
     box.type = "checkbox";
-    box.value = v.pid;
-    box.checked = on.has(v.pid);
+    box.value = v.id;
+    box.checked = on.has(v.id);
     unit.textContent = v.unit;
     label.append(box, v.name, unit);
     groups.get(v.group).append(label);
@@ -347,10 +373,13 @@ async function openPicker() {
 const boxes = () => [...$("picker-list").querySelectorAll("input")];
 
 function countPicked() {
-  const n = boxes().filter((b) => b.checked).length;
-  const each = readMs || (selected()?.kind === "elm327" ? 100 : 20);
+  const ids = boxes().filter((b) => b.checked).map((b) => b.value);
+  const n = ids.length;
+  const maker = ids.filter((id) => id === "boost" || id.startsWith("22:")).length;
+  const groups = car.grouping ? Math.ceil((n - maker) / 6) + Math.ceil(maker / 3) : n;
+  const each = groupMs || (selected()?.kind === "elm327" ? 70 : 20);
   $("picker-count").textContent = `${n} of ${offered.length} selected` +
-    (n ? ` · new reading about every ${((n * each + 20) / 1000).toFixed(1)} s` : "");
+    (n ? ` · new reading about every ${((groups * each) / 1000).toFixed(2)} s` : "");
   $("picker-ok").disabled = !n;
 }
 
@@ -398,8 +427,14 @@ function addPoint(c, x) {
   c.end = Date.now();
   c.points.push([c.end, x]);
   while (c.points[0][0] < c.end - WINDOW_S * 1000) c.points.shift();
-  if (!$("charts").hidden) drawChart(c);
+  c.dirty = true;
 }
+
+// Drawing is slower than reading a small group, so it has its own pace.
+setInterval(() => {
+  if ($("charts").hidden) return;
+  for (const c of charts) if (c.dirty) { c.dirty = false; drawChart(c); }
+}, 150);
 
 function drawChart(c) {
   const ys = c.points.map((p) => p[1]).filter((y) => y !== null);
@@ -460,34 +495,78 @@ async function poll() {
     stopPolling();
     return openPicker();
   }
-  const rows = list.map((v) => row([v.name, "", "", "", v.unit], [1, 2, 3]));
-  $("values").tBodies[0].replaceChildren(...rows);
+  let groups;
+  try {
+    groups = await api().Groups(list.map((v) => v.id));
+  } catch (err) {
+    if (polling === me) { stopPolling(); carStatus(String(err), true); }
+    return;
+  }
+  if (!active()) return;
+  const lines = new Map();
+  for (const v of list) {
+    const g = groups.findIndex((ids) => ids.includes(v.id));
+    lines.set(v.id, { v, chart: newChart(v), low: Infinity, high: -Infinity, last: 0, every: 0,
+      tr: row([v.name, "", "", "", v.unit, g + 1, "", ""], [1, 2, 3, 5, 6]) });
+  }
+  const all = [...lines.values()];
+  $("values").tBodies[0].replaceChildren(...all.map((l) => l.tr));
   $("values").hidden = false;
-  const mine = (charts = list.map(newChart));
-  $("charts").replaceChildren(...mine.map((c) => c.el));
+  charts = all.map((l) => l.chart);
+  $("charts").replaceChildren(...charts.map((c) => c.el));
   showCharts();
-  const range = list.map(() => [Infinity, -Infinity]);
+  let round = 0, pace = $("interval").value;
   while (active()) {
-    for (let i = 0; i < list.length && active(); i++) {
+    const begin = performance.now();
+    let failed = "";
+    if (pace !== $("interval").value) { // start the averages again
+      pace = $("interval").value;
+      round = 0;
+      all.forEach((l) => (l.every = l.last = 0));
+    }
+    for (const ids of groups) {
+      const asked = performance.now();
       try {
-        const begin = performance.now();
-        const x = await api().ReadValue(list[i].pid);
+        const readings = await api().ReadValues(ids);
         if (!active()) return;
-        const ms = performance.now() - begin;
-        readMs = readMs ? readMs * 0.95 + ms * 0.05 : ms;
-        range[i] = [Math.min(range[i][0], x), Math.max(range[i][1], x)];
-        [x, ...range[i]].forEach((v, n) => (rows[i].cells[n + 1].textContent = show(v, list[i].unit)));
-        addPoint(mine[i], x);
-        carStatus("");
+        const now = performance.now();
+        groupMs = groupMs ? groupMs * 0.95 + (now - asked) * 0.05 : now - asked;
+        for (const r of readings) {
+          const l = lines.get(r.id), cells = l.tr.cells;
+          if (r.error) {
+            failed = `${l.v.name}: ${r.error}`;
+            cells[1].textContent = "–";
+            addPoint(l.chart, null);
+            continue;
+          }
+          l.low = Math.min(l.low, r.value);
+          l.high = Math.max(l.high, r.value);
+          [r.value, l.low, l.high].forEach((x, n) => (cells[n + 1].textContent = show(x, l.v.unit)));
+          if (l.last) l.every = l.every ? l.every * 0.9 + (now - l.last) * 0.1 : now - l.last;
+          l.last = now;
+          cells[6].textContent = l.every ? Math.round(l.every) : "";
+          addPoint(l.chart, r.value);
+        }
       } catch (err) {
         if (!active()) return;
-        rows[i].cells[1].textContent = "–";
-        addPoint(mine[i], null);
-        carStatus(`${list[i].name}: ${err}`, true);
+        failed = String(err);
+        for (const id of ids) {
+          lines.get(id).tr.cells[1].textContent = "–";
+          lines.get(id).last = 0;
+          addPoint(lines.get(id).chart, null);
+        }
+        carStatus(failed, true);
         await sleep(1000);
+        if (!active()) return;
       }
     }
-    await sleep(20);
+    carStatus(failed, !!failed);
+    // A fixed sample time leaves the rest of the time free.
+    await sleep(Math.max(0, Number($("interval").value) - (performance.now() - begin)));
+    if (!active()) return;
+    const took = performance.now() - begin;
+    round = round ? round * 0.9 + took * 0.1 : took;
+    $("rate").textContent = `${list.length} ${list.length === 1 ? "value" : "values"} in ${groups.length} ${groups.length === 1 ? "group" : "groups"} · every ${(round / 1000).toFixed(2)} s (${(1000 / round).toFixed(1)} per second)`;
   }
 }
 
@@ -542,6 +621,7 @@ $("source").onchange = () => { remember("source", $("source").value); sourceChan
 $("bitrate").onchange = () => remember("bitrate", $("bitrate").value);
 $("save").onchange = () => remember("save", $("save").checked);
 $("graphs").onchange = () => { remember("graphs", $("graphs").checked); showCharts(); };
+$("interval").onchange = () => remember("interval", $("interval").value);
 $("choose").onclick = openPicker;
 $("picker-search").oninput = searchPicker;
 $("picker-list").onchange = countPicked;
@@ -549,7 +629,7 @@ $("picker-all").onclick = () => pickAll(true);
 $("picker-none").onclick = () => pickAll(false);
 $("picker-cancel").onclick = () => $("picker").close();
 $("picker-ok").onclick = () => {
-  remember("values", boxes().filter((b) => b.checked).map((b) => Number(b.value)));
+  remember("values", boxes().filter((b) => b.checked).map((b) => b.value));
   $("picker").close();
   poll();
 };
@@ -573,4 +653,5 @@ window.runtime.EventsOn("ended", onEnded);
 $("bitrate").value = recall("bitrate", "500000");
 $("save").checked = recall("save", true);
 $("graphs").checked = recall("graphs", true);
+$("interval").value = recall("interval", "0");
 refresh();

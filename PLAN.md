@@ -30,7 +30,11 @@ What still needs to be added, in order. What already works is in [FEATURES.md](F
 - [x] Graphs of live values
 - [x] Descriptions for common fault codes
 - [ ] Other control units, such as gearbox and ABS
-- [ ] VAG-specific values, such as boost pressure
+- [x] VAG-specific values, such as boost pressure and oil temperature
+- [x] Several values per request (groups) and an adjustable sample time
+- [x] Recognise the car and check which values it supports
+- [ ] Compare the VAG values with another tool while driving, under boost
+- [ ] Knock retard per cylinder; the public lists disagree about its identifiers
 
 ## 3. Understanding raw traffic
 
