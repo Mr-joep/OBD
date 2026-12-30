@@ -57,7 +57,9 @@ Use an OBD2 male plug with open wires. No other electronics are needed.
 |---|---|
 | By ID | One line per message ID; changed bytes are orange |
 | Trace | Every message, newest first; messages sent by the app are blue |
-| Car data | Live values, fault codes and ECU info |
+| Car data | Live values with graphs, fault codes and ECU info |
+
+In **Car data**, press **Choose values…** to pick what to read. Fewer values update faster.
 
 **Seeing no traffic?** Many cars send little to the OBD2 port until something asks for data.
 

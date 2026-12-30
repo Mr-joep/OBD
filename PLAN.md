@@ -26,9 +26,9 @@ What still needs to be added, in order. What already works is in [FEATURES.md](F
 
 ## 2. Better car data
 
-- [ ] Choose which values to read, so the important ones update faster
-- [ ] Graphs of live values
-- [ ] Descriptions for fault codes
+- [x] Choose which values to read, so the important ones update faster
+- [x] Graphs of live values
+- [x] Descriptions for common fault codes
 - [ ] Other control units, such as gearbox and ABS
 - [ ] VAG-specific values, such as boost pressure
 
@@ -87,5 +87,5 @@ Required before any write:
 
 - [ ] ELM327 with Bluetooth LE and Wi-Fi
 - [ ] App icon and installer
-- [ ] Remember the last used settings
+- [x] Remember the last used settings (not Listen only, on purpose)
 - [ ] Dutch language

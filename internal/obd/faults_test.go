@@ -20,7 +20,7 @@ func (scripted) Close() error { return nil }
 // The real car does not answer mode 0A at all.
 func TestFaultsWithoutPermanentCodes(t *testing.T) {
 	fs, err := Faults(scripted{0x03: "43010300", 0x07: "4700", 0x0A: "NO DATA"})
-	if err != nil || len(fs) != 1 || fs[0] != (Fault{"P0300", "Stored"}) {
+	if err != nil || len(fs) != 1 || fs[0] != (Fault{"P0300", "Stored", "Misfires in several cylinders"}) {
 		t.Errorf("%v %v", fs, err)
 	}
 	// Silence on the other modes must not look like "no faults".

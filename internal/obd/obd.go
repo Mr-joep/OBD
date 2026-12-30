@@ -86,37 +86,69 @@ type Value struct {
 	PID  uint8  `json:"pid"`
 	Name string `json:"name"`
 	Unit string `json:"unit"`
-	size int
-	calc func(d []byte) float64
+	// Group is the heading in the pick menu.
+	Group string `json:"group"`
+	size  int
+	calc  func(d []byte) float64
 }
 
 func a(d []byte) float64  { return float64(d[0]) }
 func ab(d []byte) float64 { return float64(d[0])*256 + float64(d[1]) }
 
+func percent(d []byte) float64 { return a(d) * 100 / 255 }
+func celsius(d []byte) float64 { return a(d) - 40 }
+func trim(d []byte) float64    { return a(d)*100/128 - 100 }
+func lambda(d []byte) float64  { return ab(d) / 32768 }
+
+// values are the standard OBD-II values that the app can decode. A car offers
+// only some of them.
 var values = []Value{
-	{0x0C, "Engine speed", "rpm", 2, func(d []byte) float64 { return ab(d) / 4 }},
-	{0x0D, "Vehicle speed", "km/h", 1, a},
-	{0x04, "Engine load", "%", 1, func(d []byte) float64 { return a(d) * 100 / 255 }},
-	{0x11, "Throttle position", "%", 1, func(d []byte) float64 { return a(d) * 100 / 255 }},
-	{0x0B, "Intake manifold pressure", "kPa", 1, a},
-	{0x33, "Outside air pressure", "kPa", 1, a},
-	{0x10, "Air mass flow", "g/s", 2, func(d []byte) float64 { return ab(d) / 100 }},
-	{0x0E, "Ignition timing", "° before TDC", 1, func(d []byte) float64 { return a(d)/2 - 64 }},
-	{0x05, "Coolant temperature", "°C", 1, func(d []byte) float64 { return a(d) - 40 }},
-	{0x5C, "Oil temperature", "°C", 1, func(d []byte) float64 { return a(d) - 40 }},
-	{0x0F, "Intake air temperature", "°C", 1, func(d []byte) float64 { return a(d) - 40 }},
-	{0x46, "Outside temperature", "°C", 1, func(d []byte) float64 { return a(d) - 40 }},
-	{0x06, "Short-term fuel trim", "%", 1, func(d []byte) float64 { return a(d)*100/128 - 100 }},
-	{0x07, "Long-term fuel trim", "%", 1, func(d []byte) float64 { return a(d)*100/128 - 100 }},
-	{0x2F, "Fuel level", "%", 1, func(d []byte) float64 { return a(d) * 100 / 255 }},
-	{0x42, "Control unit voltage", "V", 2, func(d []byte) float64 { return ab(d) / 1000 }},
-	{0x1F, "Time since engine start", "s", 2, ab},
+	{0x0C, "Engine speed", "rpm", "Engine", 2, func(d []byte) float64 { return ab(d) / 4 }},
+	{0x0D, "Vehicle speed", "km/h", "Engine", 1, a},
+	{0x04, "Engine load", "%", "Engine", 1, percent},
+	{0x43, "Absolute engine load", "%", "Engine", 2, func(d []byte) float64 { return ab(d) * 100 / 255 }},
+	{0x0E, "Ignition timing", "° before TDC", "Engine", 1, func(d []byte) float64 { return a(d)/2 - 64 }},
+	{0x61, "Requested torque", "%", "Engine", 1, func(d []byte) float64 { return a(d) - 125 }},
+	{0x62, "Actual torque", "%", "Engine", 1, func(d []byte) float64 { return a(d) - 125 }},
+	{0x63, "Reference torque", "Nm", "Engine", 2, ab},
+	{0x1F, "Time since engine start", "s", "Engine", 2, ab},
+
+	{0x0B, "Intake manifold pressure", "kPa", "Air and throttle", 1, a},
+	{0x33, "Outside air pressure", "kPa", "Air and throttle", 1, a},
+	{0x10, "Air mass flow", "g/s", "Air and throttle", 2, func(d []byte) float64 { return ab(d) / 100 }},
+	{0x11, "Throttle position", "%", "Air and throttle", 1, percent},
+	{0x45, "Relative throttle position", "%", "Air and throttle", 1, percent},
+	{0x47, "Throttle position B", "%", "Air and throttle", 1, percent},
+	{0x4C, "Requested throttle position", "%", "Air and throttle", 1, percent},
+	{0x49, "Accelerator pedal D", "%", "Air and throttle", 1, percent},
+	{0x4A, "Accelerator pedal E", "%", "Air and throttle", 1, percent},
+
+	{0x05, "Coolant temperature", "°C", "Temperatures", 1, celsius},
+	{0x5C, "Oil temperature", "°C", "Temperatures", 1, celsius},
+	{0x0F, "Intake air temperature", "°C", "Temperatures", 1, celsius},
+	{0x46, "Outside temperature", "°C", "Temperatures", 1, celsius},
+	{0x3C, "Catalyst temperature", "°C", "Temperatures", 2, func(d []byte) float64 { return ab(d)/10 - 40 }},
+
+	{0x06, "Short-term fuel trim", "%", "Fuel and exhaust", 1, trim},
+	{0x07, "Long-term fuel trim", "%", "Fuel and exhaust", 1, trim},
+	{0x34, "Measured lambda", "λ", "Fuel and exhaust", 4, lambda},
+	{0x44, "Requested lambda", "λ", "Fuel and exhaust", 2, lambda},
+	{0x15, "Oxygen sensor after catalyst", "V", "Fuel and exhaust", 2, func(d []byte) float64 { return a(d) / 200 }},
+	{0x23, "Fuel rail pressure", "bar", "Fuel and exhaust", 2, func(d []byte) float64 { return ab(d) / 10 }},
+	{0x5E, "Fuel consumption", "L/h", "Fuel and exhaust", 2, func(d []byte) float64 { return ab(d) / 20 }},
+	{0x2E, "Tank ventilation valve", "%", "Fuel and exhaust", 1, percent},
+	{0x2F, "Fuel level", "%", "Fuel and exhaust", 1, percent},
+
+	{0x42, "Control unit voltage", "V", "Other", 2, func(d []byte) float64 { return ab(d) / 1000 }},
+	{0x21, "Distance with warning light on", "km", "Other", 2, ab},
+	{0x31, "Distance since faults cleared", "km", "Other", 2, ab},
+	{0x30, "Warm-ups since faults cleared", "times", "Other", 1, a},
 }
 
 // Supported returns the known values that this car offers.
 func Supported(l Link) ([]Value, error) {
 	have := map[uint8]bool{}
-	for base := 0; base <= 0x40; base += 0x20 {
+	for base := 0; base <= 0x60; base += 0x20 {
 		r, err := l.Request([]byte{0x01, byte(base)})
 		var refused Refused
 		if base > 0 && errors.As(err, &refused) {
@@ -168,6 +200,7 @@ func Read(l Link, pid uint8) (Value, float64, error) {
 type Fault struct {
 	Code string `json:"code"`
 	Kind string `json:"kind"`
+	Text string `json:"text"`
 }
 
 // Faults reads all emission-related fault codes of the engine.
@@ -192,7 +225,8 @@ func Faults(l Link) ([]Fault, error) {
 			return nil, fmt.Errorf("unexpected reply % X", r)
 		}
 		for i := 0; i < int(r[1]); i++ {
-			out = append(out, Fault{faultCode(r[2+2*i], r[3+2*i]), k.name})
+			code := faultCode(r[2+2*i], r[3+2*i])
+			out = append(out, Fault{code, k.name, describe(code)})
 		}
 	}
 	return out, nil

@@ -54,20 +54,38 @@
   </table>
   <section id="car" hidden>
     <p>
+      <button id="choose">Choose values…</button>
       <button id="live" aria-pressed="false">Read live values</button>
       <button id="faults">Read fault codes</button>
       <button id="identify">Read ECU info</button>
+      <label><input type="checkbox" id="graphs" checked> Graphs</label>
       <span id="car-status" role="status"></span>
     </p>
     <table id="values" hidden>
       <thead><tr><th>Value</th><th class="num">Now</th><th class="num">Lowest</th><th class="num">Highest</th><th>Unit</th></tr></thead>
       <tbody></tbody>
     </table>
-    <table id="fault-list" hidden><thead><tr><th>Fault code</th><th>Type</th></tr></thead><tbody></tbody></table>
+    <div id="charts" hidden></div>
+    <table id="fault-list" hidden><thead><tr><th>Fault code</th><th>Type</th><th>Meaning</th></tr></thead><tbody></tbody></table>
     <table id="info-list" hidden><thead><tr><th>Engine control unit</th><th></th></tr></thead><tbody></tbody></table>
   </section>
   <p id="empty">Choose a source and press Start.</p>
 </main>
+<dialog id="picker" aria-labelledby="picker-title">
+  <h2 id="picker-title">Choose live values</h2>
+  <div class="bar">
+    <input id="picker-search" type="search" placeholder="Search" aria-label="Search values" spellcheck="false">
+    <button id="picker-all">Select all</button>
+    <button id="picker-none">Select none</button>
+  </div>
+  <div id="picker-list"></div>
+  <div class="bar">
+    <span id="picker-count" role="status"></span>
+    <span class="gap"></span>
+    <button id="picker-cancel">Cancel</button>
+    <button id="picker-ok" class="primary">Read selected</button>
+  </div>
+</dialog>
 <footer><span id="status" role="status">Ready</span><span class="gap"></span><span id="counts"></span></footer>
 <script src="app.js"></script>
 </body>

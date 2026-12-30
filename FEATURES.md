@@ -32,15 +32,22 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 
 ### Car data (engine only)
 
-- **Live values**, when the car offers them, with lowest and highest:
-  - engine speed, vehicle speed, engine load, throttle position
-  - intake manifold pressure, outside air pressure, air mass flow
-  - ignition timing, short-term and long-term fuel trim
-  - coolant, oil, intake air and outside temperature
-  - fuel level, control unit voltage, time since engine start
-- **Fault codes:** stored, pending and permanent (code only, no description)
+- **Pick menu** with the values that this car offers, by group, with search. Fewer values update faster; the choice is remembered
+- **Live values**, 36 in total, with lowest and highest:
+  - engine: speed, load, ignition timing, torque
+  - air and throttle: pressures, air mass flow, throttle and pedal positions
+  - temperatures: coolant, oil, intake air, outside, catalyst
+  - fuel and exhaust: fuel trims, lambda, oxygen sensor, rail pressure, consumption, fuel level
+  - other: voltage, distance and warm-ups since faults were cleared
+- **Graphs** of the last 60 seconds, one per value
+- **Fault codes:** stored, pending and permanent, with a description for common codes
 - **ECU info:** VIN, part number, software version, hardware number, hardware version, system name and calibration ID
 - Saving live values to a `.csv` file
+
+### Settings
+
+- Source, bit rate, Save to file, Graphs and the chosen values are remembered
+- Listen only is not remembered: it starts on for a CAN adapter
 
 ### Safety
 

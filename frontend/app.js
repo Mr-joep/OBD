@@ -53,7 +53,7 @@ function controls() {
   lock("tab-ids", !now.traffic, noTraffic);
   lock("tab-trace", !now.traffic, noTraffic);
   lock("tab-car", !now.requests, "Locked: turn off Listen only to ask the car for data.");
-  for (const id of ["live", "faults", "identify"]) lock(id, !running || !now.requests, "Press Start first.");
+  for (const id of ["choose", "live", "faults", "identify"]) lock(id, !running || !now.requests, "Press Start first.");
   if (!now.traffic && view !== "car") setView("car");
   if (!now.requests && view === "car") setView("ids");
 
@@ -238,6 +238,7 @@ function onEnded(e) {
   lastEnded = e.session;
   if (e.session < session) return;
   running = false;
+  $("picker").close();
   stopPolling();
   dirty = true;
   const file = savedTo ? ` Saved to ${savedTo}` : "";
@@ -252,6 +253,11 @@ function carStatus(text, bad) {
 
 function clearCar() {
   stopPolling();
+  offered = null;
+  readMs = 0;
+  charts = [];
+  $("charts").replaceChildren();
+  $("charts").hidden = true;
   for (const id of ["values", "fault-list", "info-list"]) {
     $(id).hidden = true;
     $(id).tBodies[0].replaceChildren();
@@ -276,37 +282,207 @@ function stopPolling() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const show = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+const show = (v, unit) => (Number.isInteger(v) ? String(v) : v.toFixed(unit === "λ" ? 3 : unit === "V" ? 2 : 1));
+
+// Settings that survive a restart. Listen only is left out on purpose: it
+// always starts in the safe position.
+const recall = (key, other) => {
+  try { return JSON.parse(localStorage.getItem(key)) ?? other; } catch { return other; }
+};
+const remember = (key, v) => localStorage.setItem(key, JSON.stringify(v));
+
+let offered = null; // values that this car offers; null until asked
+let readMs = 0; // average time of one reading
+
+async function askOffered() {
+  if (offered) return offered;
+  const s = session;
+  carStatus("Asking which values this car offers…");
+  const list = await api().Values();
+  if (s !== session || !running) throw "stopped";
+  carStatus(list.length ? "" : "This car offers none of the known values.");
+  return (offered = list);
+}
+
+const picked = () => {
+  const pids = recall("values", []);
+  return (offered || []).filter((v) => pids.includes(v.pid));
+};
+
+async function openPicker() {
+  const s = session;
+  try {
+    await askOffered();
+  } catch (err) {
+    if (s === session && running) carStatus(String(err), true);
+    return;
+  }
+  if (!offered.length || $("picker").open) return;
+  const on = new Set(picked().map((v) => v.pid));
+  const groups = new Map();
+  for (const v of offered) {
+    if (!groups.has(v.group)) {
+      const set = document.createElement("fieldset");
+      const title = document.createElement("legend");
+      title.textContent = v.group;
+      set.append(title);
+      groups.set(v.group, set);
+    }
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    const unit = document.createElement("small");
+    box.type = "checkbox";
+    box.value = v.pid;
+    box.checked = on.has(v.pid);
+    unit.textContent = v.unit;
+    label.append(box, v.name, unit);
+    groups.get(v.group).append(label);
+  }
+  $("picker-list").replaceChildren(...groups.values());
+  $("picker-search").value = "";
+  countPicked();
+  $("picker").showModal();
+}
+
+const boxes = () => [...$("picker-list").querySelectorAll("input")];
+
+function countPicked() {
+  const n = boxes().filter((b) => b.checked).length;
+  const each = readMs || (selected()?.kind === "elm327" ? 100 : 20);
+  $("picker-count").textContent = `${n} of ${offered.length} selected` +
+    (n ? ` · new reading about every ${((n * each + 20) / 1000).toFixed(1)} s` : "");
+  $("picker-ok").disabled = !n;
+}
+
+function searchPicker() {
+  const q = $("picker-search").value.trim().toLowerCase();
+  for (const set of $("picker-list").children) {
+    let any = false;
+    for (const label of set.querySelectorAll("label")) {
+      label.hidden = !label.textContent.toLowerCase().includes(q);
+      any ||= !label.hidden;
+    }
+    set.hidden = !any;
+  }
+}
+
+// Only what the search shows is changed.
+function pickAll(on) {
+  for (const b of boxes()) if (!b.parentElement.hidden) b.checked = on;
+  countPicked();
+}
+
+const WINDOW_S = 60; // seconds in a graph
+
+function newChart(v) {
+  const el = document.createElement("div");
+  el.className = "chart";
+  el.innerHTML = `<h3><b></b><span></span></h3><div class="plot"><span class="y hi"></span><span class="y lo"></span>
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path></path></svg>
+    <div class="cross" hidden></div><div class="tip" hidden></div></div><div class="x"><span>${WINDOW_S} s ago</span><span>now</span></div>`;
+  const q = (x) => el.querySelector(x);
+  q("b").textContent = v.name;
+  const c = { el, q, v, points: [], end: 0, mouse: null };
+  q(".plot").onpointermove = (e) => {
+    c.mouse = (e.clientX - q(".plot").getBoundingClientRect().left) / q(".plot").clientWidth;
+    drawTip(c);
+  };
+  q(".plot").onpointerleave = () => { c.mouse = null; drawTip(c); };
+  return c;
+}
+
+const chartX = (c, t) => 1 - (c.end - t) / (WINDOW_S * 1000);
+
+// addPoint adds a reading; null marks a failed one and leaves a gap.
+function addPoint(c, x) {
+  c.end = Date.now();
+  c.points.push([c.end, x]);
+  while (c.points[0][0] < c.end - WINDOW_S * 1000) c.points.shift();
+  if (!$("charts").hidden) drawChart(c);
+}
+
+function drawChart(c) {
+  const ys = c.points.map((p) => p[1]).filter((y) => y !== null);
+  if (!ys.length) return;
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  // Keep small noise small instead of blowing it up to the full height.
+  const pad = Math.max((hi - lo) * 0.1, Math.abs(hi) * 0.03, 0.01);
+  lo -= pad;
+  hi += pad;
+  let d = "", pen = "M";
+  for (const [t, y] of c.points) {
+    if (y === null) { pen = "M"; continue; }
+    d += `${pen}${(chartX(c, t) * 100).toFixed(2)} ${(100 - ((y - lo) / (hi - lo)) * 100).toFixed(2)}`;
+    pen = "L";
+  }
+  c.q("path").setAttribute("d", d);
+  c.q(".hi").textContent = show(hi, c.v.unit);
+  c.q(".lo").textContent = show(lo, c.v.unit);
+  c.q("h3 span").textContent = `${show(ys.at(-1), c.v.unit)} ${c.v.unit}`;
+  drawTip(c);
+}
+
+function drawTip(c) {
+  let best = null;
+  if (c.mouse !== null)
+    for (const p of c.points)
+      if (p[1] !== null && (!best || Math.abs(chartX(c, p[0]) - c.mouse) < Math.abs(chartX(c, best[0]) - c.mouse))) best = p;
+  const cross = c.q(".cross"), tip = c.q(".tip");
+  cross.hidden = tip.hidden = !best;
+  if (!best) return;
+  const x = chartX(c, best[0]);
+  cross.style.left = `${x * 100}%`;
+  tip.style.left = x < 0.5 ? `calc(${x * 100}% + 6px)` : "";
+  tip.style.right = x < 0.5 ? "" : `calc(${(1 - x) * 100}% + 6px)`;
+  tip.textContent = `${show(best[1], c.v.unit)} ${c.v.unit} at ${clockTime(best[0]).slice(0, 8)}`;
+}
+
+let charts = [];
+
+function showCharts() {
+  $("charts").hidden = !$("graphs").checked || !charts.length;
+  if (!$("charts").hidden) charts.forEach(drawChart);
+}
 
 async function poll() {
   const me = (polling = performance.now());
   const active = () => running && polling === me;
   $("live").setAttribute("aria-pressed", true);
-  carStatus("Asking which values this car offers…");
-  let list;
   try {
-    list = await api().Values();
+    await askOffered();
   } catch (err) {
     if (polling === me) { stopPolling(); carStatus(String(err), true); }
     return;
   }
   if (!active()) return;
+  const list = picked();
+  if (!list.length) { // first use, or another car
+    stopPolling();
+    return openPicker();
+  }
   const rows = list.map((v) => row([v.name, "", "", "", v.unit], [1, 2, 3]));
   $("values").tBodies[0].replaceChildren(...rows);
   $("values").hidden = false;
-  carStatus(list.length ? "" : "This car offers none of the known values.");
+  const mine = (charts = list.map(newChart));
+  $("charts").replaceChildren(...mine.map((c) => c.el));
+  showCharts();
   const range = list.map(() => [Infinity, -Infinity]);
-  while (list.length && active()) {
+  while (active()) {
     for (let i = 0; i < list.length && active(); i++) {
       try {
+        const begin = performance.now();
         const x = await api().ReadValue(list[i].pid);
         if (!active()) return;
+        const ms = performance.now() - begin;
+        readMs = readMs ? readMs * 0.95 + ms * 0.05 : ms;
         range[i] = [Math.min(range[i][0], x), Math.max(range[i][1], x)];
-        [x, ...range[i]].forEach((v, n) => (rows[i].cells[n + 1].textContent = show(v)));
+        [x, ...range[i]].forEach((v, n) => (rows[i].cells[n + 1].textContent = show(v, list[i].unit)));
+        addPoint(mine[i], x);
         carStatus("");
       } catch (err) {
         if (!active()) return;
         rows[i].cells[1].textContent = "–";
+        addPoint(mine[i], null);
         carStatus(`${list[i].name}: ${err}`, true);
         await sleep(1000);
       }
@@ -319,7 +495,7 @@ async function showList(id, text, call, cells, none) {
   carStatus(text);
   try {
     const list = await call();
-    $(id).tBodies[0].replaceChildren(...(list.length ? list.map((x) => row(cells(x))) : [row([none, ""])]));
+    $(id).tBodies[0].replaceChildren(...(list.length ? list.map((x) => row(cells(x))) : [row([none, "", ""])]));
     $(id).hidden = false;
     carStatus("");
   } catch (err) {
@@ -328,7 +504,7 @@ async function showList(id, text, call, cells, none) {
 }
 
 async function refresh() {
-  const old = $("source").value;
+  const old = $("source").value || recall("source", "");
   try {
     sources = await api().Sources();
   } catch (err) {
@@ -337,6 +513,13 @@ async function refresh() {
   }
   $("source").replaceChildren(...sources.map((s) => new Option(s.name, s.id)));
   if (sources.some((s) => s.id === old)) $("source").value = old;
+  sourceChanged();
+}
+
+function sourceChanged() {
+  // Back to the safe setting when leaving the ELM327.
+  if (selected()?.kind !== "elm327" && $("listen").dataset.elm) $("listen").checked = true;
+  $("listen").dataset.elm = selected()?.kind === "elm327" ? "1" : "";
   controls();
 }
 
@@ -355,11 +538,20 @@ $("open").onclick = async () => {
 };
 $("folder").onclick = () => api().ShowRecordings().catch((err) => status(String(err), true));
 $("refresh").onclick = refresh;
-$("source").onchange = () => {
-  // Back to the safe setting when leaving the ELM327.
-  if (selected()?.kind !== "elm327" && $("listen").dataset.elm) $("listen").checked = true;
-  $("listen").dataset.elm = selected()?.kind === "elm327" ? "1" : "";
-  controls();
+$("source").onchange = () => { remember("source", $("source").value); sourceChanged(); };
+$("bitrate").onchange = () => remember("bitrate", $("bitrate").value);
+$("save").onchange = () => remember("save", $("save").checked);
+$("graphs").onchange = () => { remember("graphs", $("graphs").checked); showCharts(); };
+$("choose").onclick = openPicker;
+$("picker-search").oninput = searchPicker;
+$("picker-list").onchange = countPicked;
+$("picker-all").onclick = () => pickAll(true);
+$("picker-none").onclick = () => pickAll(false);
+$("picker-cancel").onclick = () => $("picker").close();
+$("picker-ok").onclick = () => {
+  remember("values", boxes().filter((b) => b.checked).map((b) => Number(b.value)));
+  $("picker").close();
+  poll();
 };
 $("listen").onchange = controls;
 $("clear").onclick = clearData;
@@ -368,7 +560,7 @@ $("tab-ids").onclick = () => setView("ids");
 $("tab-trace").onclick = () => setView("trace");
 $("tab-car").onclick = () => setView("car");
 $("live").onclick = () => (polling ? stopPolling() : poll());
-$("faults").onclick = () => showList("fault-list", "Reading fault codes…", () => api().Faults(), (f) => [f.code, f.kind], "No fault codes stored.");
+$("faults").onclick = () => showList("fault-list", "Reading fault codes…", () => api().Faults(), (f) => [f.code, f.kind, f.text], "No fault codes stored.");
 $("identify").onclick = () => showList("info-list", "Reading ECU info…", () => api().Identify(), (i) => [i.name, i.text], "No information.");
 $("pause").onclick = () => {
   paused = !paused;
@@ -378,4 +570,7 @@ $("pause").onclick = () => {
 
 window.runtime.EventsOn("batch", onBatch);
 window.runtime.EventsOn("ended", onEnded);
+$("bitrate").value = recall("bitrate", "500000");
+$("save").checked = recall("save", true);
+$("graphs").checked = recall("graphs", true);
 refresh();

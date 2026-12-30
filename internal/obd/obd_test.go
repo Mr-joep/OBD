@@ -53,7 +53,7 @@ func TestBothLinks(t *testing.T) {
 				}
 			}
 			fs, err := obd.Faults(l)
-			if err != nil || !reflect.DeepEqual(fs, []obd.Fault{{"P0300", "Stored"}, {"U0100", "Stored"}}) {
+			if err != nil || !reflect.DeepEqual(fs, []obd.Fault{{"P0300", "Stored", "Misfires in several cylinders"}, {"U0100", "Stored", "No communication with the engine control unit"}}) {
 				t.Errorf("%v %v", fs, err)
 			}
 			info, err := obd.Identify(l)
