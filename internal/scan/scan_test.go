@@ -450,3 +450,14 @@ func TestRead(t *testing.T) {
 		}
 	}
 }
+
+func TestSpeed(t *testing.T) {
+	var v speed
+	now := time.Now()
+	for i := 0; i <= 20; i++ { // a group of three every 100 ms
+		v.count([]byte{0x22, 1, 2, 3, 4, 5, 6}, now.Add(time.Duration(i)*100*time.Millisecond))
+	}
+	if v.requests != 10 || v.addresses != 30 {
+		t.Errorf("%v requests and %v addresses per second", v.requests, v.addresses)
+	}
+}

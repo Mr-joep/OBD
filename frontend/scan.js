@@ -53,6 +53,8 @@ window.runtime.EventsOn("scan", (p) => {
   if (p.percent) $("scan-bar").value = p.percent;
   else $("scan-bar").removeAttribute("value");
   $("scan-left").textContent = p.percent ? `${p.percent}% · ${scanTime(p.left)}` : "";
+  $("scan-rate").textContent = p.requests
+    ? `· every ${(1 / p.requests).toFixed(2)} s (${p.requests.toFixed(1)} requests, ${Math.round(p.addresses)} addresses per second)` : "";
   $("scan-warning").hidden = !p.warning;
   $("scan-warning").textContent = p.warning;
 });
@@ -75,7 +77,7 @@ async function scanDo(what) {
     scanStatus = await api().ScanStatus();
   } catch { /* keep what is on screen */ }
   scanning = false;
-  $("scan-left").textContent = "";
+  $("scan-left").textContent = $("scan-rate").textContent = "";
   $("scan-warning").hidden = true;
   controls();
 }

@@ -31,6 +31,9 @@ type Progress struct {
 	Left    int    `json:"left"` // seconds, estimated
 	Answers int    `json:"answers"`
 	Warning string `json:"warning"`
+	// Speed of the last seconds; 0 while it is not known yet.
+	Requests  float64 `json:"requests"`  // per second
+	Addresses float64 `json:"addresses"` // per second; several fit in a request
 }
 
 var (
@@ -101,6 +104,7 @@ type Scan struct {
 	reader   *obd.Reader
 	progress func(Progress)
 	shown    time.Time
+	speed    speed
 
 	car      obd.Car
 	vin, cal []byte // replies that recognise the car
@@ -125,6 +129,7 @@ func (s *Scan) begin(ctx context.Context, r *obd.Reader, progress func(Progress)
 		return errBusy
 	}
 	s.ctx, s.progress, s.shown, s.missed, s.errors = ctx, progress, time.Time{}, 0, 0
+	s.speed = speed{}
 	if s.reader == r && s.units != nil {
 		return nil
 	}
@@ -344,6 +349,32 @@ func (r *round) count() (n int) {
 
 func lost(err error) bool { return errors.Is(err, obd.ErrLost) || errors.Is(err, can.ErrClosed) }
 
+// speed measures how fast the car is asked, once per second.
+type speed struct {
+	since               time.Time
+	asked, ids          int
+	requests, addresses float64 // per second
+}
+
+func (v *speed) count(req []byte, now time.Time) {
+	if v.since.IsZero() {
+		v.since = now
+		return
+	}
+	v.asked++
+	if req[0] == 0x22 {
+		v.ids += (len(req) - 1) / 2
+	} else {
+		v.ids++
+	}
+	t := now.Sub(v.since).Seconds()
+	if t < 1 {
+		return
+	}
+	v.requests, v.addresses = float64(v.asked)/t, float64(v.ids)/t
+	v.since, v.asked, v.ids = now, 0, 0
+}
+
 // show tells the window how far the round is, a few times per second.
 func (s *Scan) show(j *job) {
 	if time.Since(s.shown) < 250*time.Millisecond {
@@ -360,7 +391,7 @@ func (s *Scan) show(j *job) {
 		n += d.n
 		took += d.took
 	}
-	p := Progress{Text: j.text, Answers: r.count(), Warning: s.warning}
+	p := Progress{Text: j.text, Answers: r.count(), Warning: s.warning, Requests: s.speed.requests, Addresses: s.speed.addresses}
 	if len(j.ids) > 0 && j.at < len(j.ids) {
 		p.Text += fmt.Sprintf(" (%04X)", j.ids[j.at])
 	}
@@ -396,6 +427,7 @@ func (s *Scan) ask(i int, req ...byte) ([]byte, int, error) {
 		msg, err := s.reader.Ask(s.units[i].Unit, req)
 		d.n++
 		d.took += time.Since(begin)
+		s.speed.count(req, time.Now())
 		s.show(r.jobs[r.at])
 		var refused obd.Refused
 		switch {
