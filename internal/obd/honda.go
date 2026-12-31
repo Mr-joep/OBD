@@ -23,8 +23,8 @@ func has(b []byte, n int) bool { return b[n/8]&(0x80>>(n%8)) != 0 }
 func packVoltage(b []byte) float64 { return ab(b[6:]) / 100 }
 func packCurrent(b []byte) float64 { return signed(b[4:]) / 100 }
 
-// module returns the voltage of one part of the hybrid battery.
-func module(n int) func(b []byte) float64 {
+// batteryPart returns the voltage of one part of the hybrid battery.
+func batteryPart(n int) func(b []byte) float64 {
 	return func(b []byte) float64 {
 		if !has(b, n) {
 			return math.NaN()
@@ -48,7 +48,7 @@ var hondaValues = func() []Value {
 		honda("spread", 0x2011, "Difference between battery parts", "V", 0, 20, "", func(b []byte) float64 {
 			lo, hi := math.Inf(1), math.Inf(-1)
 			for n := 0; n < maxModules; n++ {
-				if v := module(n)(b); !math.IsNaN(v) {
+				if v := batteryPart(n)(b); !math.IsNaN(v) {
 					lo, hi = min(lo, v), max(hi, v)
 				}
 			}
@@ -63,7 +63,7 @@ var hondaValues = func() []Value {
 		if n >= 9 {
 			name = "Battery part 1" + string(rune('0'+n-9))
 		}
-		vs = append(vs, honda("part"+name[13:], 0x2011, name, "V", 2, 25, "", module(n)))
+		vs = append(vs, honda("part"+name[13:], 0x2011, name, "V", 2, 25, "", batteryPart(n)))
 	}
 	for n := 0; n < 3; n++ {
 		vs = append(vs, honda("temp"+string(rune('1'+n)), 0x2010, "Battery temperature "+string(rune('1'+n)), "°C", -40, 100, guessedPlace,

@@ -26,7 +26,7 @@ type ELM struct {
 
 	units    []Unit // empty until they are found
 	current  Unit   // to which the adapter now sends
-	ownFlow  bool   // flow control is set by hand
+	flow     uint32 // where flow control goes; 0: the ELM327 decides
 	legacy   bool   // an older protocol than CAN
 	searched time.Time
 }
@@ -205,17 +205,24 @@ func (e *ELM) use(u Unit) error {
 	}
 	// The ELM327 only knows by itself where flow control goes if the reply
 	// comes 8 higher than the request.
-	if own := u == psaEngineUnit; own != e.ownFlow {
+	flow := uint32(0) // by itself
+	if !u.Extended && u.Reply != u.flow()+8 {
+		flow = u.flow()
+	}
+	if flow != e.flow {
 		cmds := []string{"ATFCSM0"}
-		if own {
-			cmds = []string{fmt.Sprintf("ATFCSH%03X", u.flow()), "ATFCSD300000", "ATFCSM1"}
+		if flow != 0 {
+			cmds = []string{fmt.Sprintf("ATFCSH%03X", flow)}
+			if e.flow == 0 {
+				cmds = append(cmds, "ATFCSD300000", "ATFCSM1")
+			}
 		}
 		for _, c := range cmds {
 			if err := e.must(c); err != nil {
 				return err
 			}
 		}
-		e.ownFlow = own
+		e.flow = flow
 	}
 	if err := e.must(header); err != nil {
 		return err
@@ -225,6 +232,37 @@ func (e *ELM) use(u Unit) error {
 	}
 	e.current = u
 	return nil
+}
+
+// Present returns the control units that react to "is anyone there?".
+func (e *ELM) Present(units []Unit) ([]Unit, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.find(); err != nil {
+		return nil, err
+	}
+	if e.legacy {
+		return nil, nil
+	}
+	// Whoever is there answers within 50 ms, so do not wait long.
+	if _, err := e.command("ATST20", 2*time.Second); err != nil {
+		return nil, err
+	}
+	var out []Unit
+	for _, u := range units {
+		if err := e.use(u); err != nil {
+			return nil, err
+		}
+		lines, err := e.command("3E00", 2*time.Second)
+		if err != nil {
+			return nil, err
+		}
+		if msgs, _ := parseELM(lines); len(msgs) > 0 && len(msgs[0]) > 1 && (msgs[0][0] == 0x7E || msgs[0][0] == 0x7F) {
+			out = append(out, u)
+		}
+	}
+	_, err := e.command("ATST64", 2*time.Second)
+	return out, err
 }
 
 func (e *ELM) must(cmd string) error {

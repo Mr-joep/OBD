@@ -19,8 +19,6 @@ var everyone = map[bool]uint32{false: 0x7DF, true: 0x18DB33F1}
 // unitOf returns the control unit that sends with this ID.
 func unitOf(reply uint32, extended bool) (Unit, bool) {
 	switch {
-	case !extended && reply == psaEngineUnit.Reply:
-		return psaEngineUnit, true
 	case !extended && reply >= 0x7E8 && reply <= 0x7EF:
 		return Unit{reply - 8, reply, false}, true
 	case extended && reply&0xFFFFFF00 == 0x18DAF100:
@@ -38,7 +36,7 @@ func (u Unit) broadcast() Unit {
 
 // flow is the address for flow control. That never goes to everyone.
 func (u Unit) flow() uint32 {
-	if v, ok := unitOf(u.Reply, u.Extended); ok {
+	if v, ok := unitOf(u.Reply, u.Extended); ok && u.Request == everyone[u.Extended] {
 		return v.Request
 	}
 	return u.Request

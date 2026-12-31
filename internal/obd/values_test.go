@@ -131,3 +131,42 @@ func TestSilentValue(t *testing.T) {
 		t.Errorf("%+v %v", got, err)
 	}
 }
+
+// Every address must be one that the app can listen to, and only once.
+func TestModuleTables(t *testing.T) {
+	for name, m := range makers {
+		seen := map[Unit]bool{}
+		for _, x := range modulesOf(m) {
+			if seen[x.unit] || x.unit.Request == 0x7DF || x.unit.Request == x.unit.Reply || !x.unit.Extended && x.unit.Reply > 0x7FF {
+				t.Errorf("%s: bad address %+v", name, x)
+			}
+			seen[x.unit] = true
+		}
+	}
+	for _, c := range []struct {
+		m        maker
+		req, rep uint32
+	}{{maker{vag: true}, 0x713, 0x77D}, {maker{vag: true}, 0x7E1, 0x7E9}, {maker{psa: true}, 0x6AD, 0x68D}, {maker{psa: true}, 0x752, 0x652},
+		{maker{name: "Honda"}, 0x18DA28F1, 0x18DAF128}, {maker{name: "Ford"}, 0x760, 0x768}, {maker{name: "Renault"}, 0x740, 0x760}} {
+		ok := false
+		for _, x := range modulesOf(c.m) {
+			ok = ok || x.unit.Request == c.req && x.unit.Reply == c.rep
+		}
+		if !ok {
+			t.Errorf("%+v is missing", c)
+		}
+	}
+}
+
+func TestModuleFaults(t *testing.T) {
+	for reply, want := range map[string][]Fault{
+		"5902FF":                       {},
+		"5902FFC1008709":               {{Code: "U0100-87", Kind: "Active now", Text: "No communication with the engine control unit: no message received"}},
+		"5902FF0299000840351350000000": {{Code: "P0299", Kind: "Stored", Text: "Turbo: boost pressure too low"}}, // the second was never seen
+	} {
+		got, err := moduleFaults(elmLines{"190209": reply}, Unit{})
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v %v", reply, got, err)
+		}
+	}
+}

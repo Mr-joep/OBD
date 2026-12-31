@@ -134,7 +134,7 @@ Measured on 2026-12-31 with the ELM327, read-only. Engine idling, not driven yet
 - [x] Cars that ignore questions to one control unit
 - [x] PSA values: turbo, oil, exhaust temperatures, injectors, particulate filter, AdBlue, battery
 - [ ] Test while driving: boost, rail pressure and particulate filter
-- [ ] Faults of the other PSA control units (`6A9`, `6B4` and so on), with PSA's own requests
+- [ ] Test the other control units (ABS, airbag and so on) on the van
 
 ## Every car with an OBD2 port
 
@@ -142,7 +142,10 @@ Standard values and fault codes need no work per car. What is still missing:
 
 - [ ] Test a car from before CAN (ISO 9141, KWP2000, J1850); only tested with the simulator
 - [ ] Test a car with CAN at 250 kbit/s; the CAN adapter needs the bit rate chosen by hand
-- [ ] Faults of control units that are not emission-related, such as ABS and airbag: every maker has its own way
+- [x] Faults and part numbers of all control units, such as ABS and airbag, with a table of addresses per make (`internal/obd/modules.go`)
+- [ ] Test those on real cars: Golf, Civic and Vivaro. Only tested with the simulator so far
+- [ ] Addresses for BMW, Mini, Mercedes-Benz, Volvo, Opel before 2017, Fiat, Jaguar and Land Rover, which work differently
+- [ ] Live values from other control units, such as wheel speeds from ABS
 - [ ] Extra values per maker. For a new maker: a table such as `internal/obd/honda.go`, and names in `internal/obd/unit.go`
 - [ ] Electric cars: most do not support the standard values at all
 

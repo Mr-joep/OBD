@@ -291,8 +291,17 @@ func vivaro(c car) network {
 		"D78A": "0785",
 	}
 	engine := func(req []byte) [][]byte {
-		if len(req) == 0 || req[0] != 0x22 {
-			return [][]byte{{0x7F, 0, 0x11}}
+		if len(req) == 0 {
+			return nil
+		}
+		if string(req) == "\x3E\x00" {
+			return [][]byte{{0x7E, 0}}
+		}
+		if string(req) == "\x19\x02\x09" {
+			return [][]byte{{0x59, 2, 0xFF}}
+		}
+		if req[0] != 0x22 {
+			return [][]byte{{0x7F, req[0], 0x11}}
 		}
 		out := []byte{0x62}
 		for i := 1; i+1 < len(req); i += 2 { // what it does not know is left out
@@ -305,7 +314,23 @@ func vivaro(c car) network {
 		}
 		return [][]byte{out}
 	}
-	return network{protocol: '6', deaf: true, units: []unit{{0x7E0, 0x7E8, several(standard)}, {0x6A8, 0x688, engine}}}
+	return network{protocol: '6', deaf: true, units: []unit{{0x7E0, 0x7E8, several(standard)}, {0x6A8, 0x688, engine},
+		{0x6AD, 0x68D, present(table(map[string]string{"190209": "5902FF 40351309 C1008708", "22F080": "62F0809812345680"}))},
+		{0x6B5, 0x695, present(table(map[string]string{"190209": "5902FF"}))},
+		// An older one, that only knows the forerunner.
+		{0x752, 0x652, present(table(map[string]string{"17FF00": "5701923460"}))},
+		{0x744, 0x644, present(table(nil))},
+	}}
+}
+
+// present also answers the question whether anyone is there.
+func present(answer func([]byte) [][]byte) func([]byte) [][]byte {
+	return func(req []byte) [][]byte {
+		if string(req) == "\x3E\x00" {
+			return [][]byte{{0x7E, 0}}
+		}
+		return answer(req)
+	}
 }
 
 // several answers more than one PID in a request.

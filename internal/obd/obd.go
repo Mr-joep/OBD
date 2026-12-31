@@ -49,6 +49,10 @@ func Allowed(req []byte) bool {
 		return req[0] == 0x03 || req[0] == 0x07 || req[0] == 0x0A
 	case len(req) >= 2 && len(req) <= 1+maxPIDs && req[0] == 0x01:
 		return true // current values, one or several
+	case string(req) == "\x3E\x00":
+		return true // "is anyone there?"
+	case string(req) == "\x19\x02\x09", string(req) == "\x18\x02\xFF\x00", string(req) == "\x17\xFF\x00":
+		return true // list of faults; clearing is 14: not here
 	case len(req) == 2 && req[0] == 0x09:
 		return req[1] == 0x02 || req[1] == 0x04 // VIN, calibration ID
 	case len(req) >= 3 && len(req) <= 1+2*maxDIDs && len(req)%2 == 1 && req[0] == 0x22:
@@ -64,7 +68,7 @@ func Allowed(req []byte) bool {
 
 // readable holds every identifier that may be read with service 22.
 var readable = func() map[uint16]bool {
-	m := map[uint16]bool{}
+	m := map[uint16]bool{0xF080: true} // who a PSA control unit is
 	for _, d := range identifiers {
 		m[d.did] = true
 	}
@@ -98,6 +102,12 @@ func match(req, msg []byte) (final bool, err error) {
 			}
 		}
 		return false, nil
+	}
+	switch req[0] {
+	case 0x17, 0x18:
+		return true, nil // the rest is a count
+	case 0x19:
+		return msg[1] == req[1], nil // then which kinds of faults it knows
 	}
 	if len(msg) < len(req) {
 		return false, nil

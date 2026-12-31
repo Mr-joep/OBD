@@ -91,3 +91,4 @@ dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
 #settings p.bad { color: var(--bad); }
 #settings #settings-note:not(.bad) { color: var(--accent); }
 #set-folder, #version { color: var(--dim); overflow-wrap: anywhere; }
+#fault-note { margin: -8px 0 20px; color: var(--dim); }

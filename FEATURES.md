@@ -49,6 +49,7 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 - **Groups:** up to 6 standard or 3 VAG values per request, measured at the same moment
 - **Sample time:** as fast as possible, or fixed from 0.1 to 5 seconds. The real sample time is shown per value
 - **Graphs** of the last 60 seconds, one per value
+- **All control units**, such as ABS, airbag and steering: faults and part numbers. For Volkswagen Group, former PSA, Honda, Hyundai, Kia, Ford, Renault, Dacia, Nissan, Toyota, Subaru, Suzuki and Mazda. Only tested with the simulator so far
 - **Fault codes:** stored, pending and permanent, from every control unit, with a description for common codes
 - **ECU info:** VIN, part number, software version, hardware number, hardware version, system name and calibration ID
 - Start, pause and stop a recording at any moment while connected

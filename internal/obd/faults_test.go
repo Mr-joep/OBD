@@ -34,4 +34,7 @@ func TestFaultsWithoutPermanentCodes(t *testing.T) {
 	}
 }
 
-func faultsNow(l Link) ([]Fault, error) { return NewReader(l).Faults() }
+func faultsNow(l Link) ([]Fault, error) {
+	r, err := NewReader(l).Faults(func(string) {})
+	return r.Faults, err
+}

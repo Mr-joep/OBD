@@ -213,17 +213,19 @@ func (a *App) ReadValues(ids []string) (out []obd.Reading, err error) {
 	return out, err
 }
 
-// Faults reads the fault codes of all control units.
-func (a *App) Faults() (out []obd.Fault, err error) {
-	err = a.ask(func(c *connection) error { out, err = c.reader.Faults(); return err })
+// Faults reads the faults of all control units.
+func (a *App) Faults() (out obd.FaultReport, err error) {
+	err = a.ask(func(c *connection) error { out, err = c.reader.Faults(a.progress); return err })
 	return out, err
 }
 
-// Identify reads who the engine control unit is.
+// Identify reads who the control units are.
 func (a *App) Identify() (out []obd.Item, err error) {
-	err = a.ask(func(c *connection) error { out, err = c.reader.Identify(); return err })
+	err = a.ask(func(c *connection) error { out, err = c.reader.Identify(a.progress); return err })
 	return out, err
 }
+
+func (a *App) progress(text string) { a.emit("progress", text) }
 
 // ChooseRecording lets the user pick a file; it returns "" when cancelled.
 func (a *App) ChooseRecording() (string, error) {

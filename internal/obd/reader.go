@@ -23,6 +23,11 @@ type Reader struct {
 	mu    sync.Mutex
 	maker string
 	units []namedUnit // empty until they are known
+
+	make     maker
+	detected bool
+	scanned  bool     // modules is complete
+	modules  []module // of the maker, that are in this car
 }
 
 type namedUnit struct {
@@ -306,6 +311,10 @@ func (r *Reader) Detect() (Car, error) {
 		return Car{}, err
 	}
 	c := describeCar(items)
+	r.mu.Lock()
+	r.make = maker{c.Maker, c.VAG, c.PSA}
+	r.detected = true
+	r.mu.Unlock()
 	if err := r.findUnits(c.Maker); err != nil {
 		return Car{}, err
 	}
@@ -434,38 +443,107 @@ func (r *Reader) detectList(c *Car, list []Value) error {
 	return nil
 }
 
-// Faults reads the emission-related fault codes of every control unit.
-func (r *Reader) Faults() ([]Fault, error) {
-	if units, _ := r.known(); units[0].Unit == (Unit{}) {
-		if _, ok := r.link.(addressed); ok { // not detected yet
-			if err := r.findUnits(""); err != nil {
-				return nil, err
-			}
+// Faults reads the faults of every control unit: the standard ones, and those
+// that the maker added. progress tells what is happening.
+func (r *Reader) Faults(progress func(string)) (FaultReport, error) {
+	out := FaultReport{Faults: []Fault{}, Clean: []string{}}
+	r.mu.Lock()
+	detected := r.detected
+	r.mu.Unlock()
+	if _, ok := r.link.(addressed); ok && !detected {
+		if _, err := r.Detect(); err != nil {
+			return out, err
 		}
 	}
 	units, maker := r.known()
-	out := []Fault{}
-	permanent := true
-	for i, u := range units {
-		fs, err := faultsOf(r.link, u.Unit, maker, &permanent)
-		if err != nil && (i == 0 || errors.Is(err, ErrLost)) {
-			return nil, err
+	seen := map[string]bool{} // control unit and code
+	asked := map[string]bool{}
+	bad := map[string]bool{}
+	var order []string
+	add := func(name string, fs []Fault, err error) {
+		if !asked[name] {
+			asked[name] = true
+			order = append(order, name)
 		}
 		if err != nil { // silence must not look like "no faults"
-			fs = []Fault{{Kind: "Not read", Text: err.Error()}}
+			fs = []Fault{{Code: "", Kind: "Not read", Text: err.Error()}}
 		}
 		for _, f := range fs {
-			f.Unit = u.name
-			out = append(out, f)
+			f.Unit = name
+			bad[name] = true
+			if key := name + f.Code + f.Kind; !seen[key] {
+				seen[key] = true
+				out.Faults = append(out.Faults, f)
+			}
 		}
+	}
+	permanent := true
+	for i, u := range units {
+		progress("Reading faults: " + u.name)
+		fs, err := faultsOf(r.link, u.Unit, maker, &permanent)
+		if err != nil && (i == 0 || errors.Is(err, ErrLost)) {
+			return out, err
+		}
+		add(u.name, fs, err)
+	}
+	modules, err := r.scan(progress)
+	if err != nil {
+		return out, err
+	}
+	for _, m := range modules {
+		name, standard := sameUnit(m.unit, units)
+		if !standard {
+			name = m.name
+		}
+		progress("Reading faults: " + name)
+		fs, err := moduleFaults(r.link, m.unit)
+		if errors.Is(err, ErrLost) {
+			return out, err
+		}
+		if err != nil && standard {
+			continue // already read in the standard way
+		}
+		add(name, fs, err)
+	}
+	for _, name := range order {
+		if !bad[name] {
+			out.Clean = append(out.Clean, name)
+		}
+	}
+	r.mu.Lock()
+	m := r.make
+	r.mu.Unlock()
+	switch {
+	case modulesOf(m) == nil && m.name == "":
+		out.Note = "The make of this car is unknown, so only the standard control units were read."
+	case modulesOf(m) == nil:
+		out.Note = "For " + m.name + " the app does not know yet how to reach ABS, airbag and other control units."
 	}
 	return out, nil
 }
 
+// sameUnit tells whether a control unit of the maker also answered in the
+// standard way, and under which name.
+func sameUnit(u Unit, units []namedUnit) (string, bool) {
+	if u == psaEngineUnit {
+		return units[0].name, true
+	}
+	for _, x := range units {
+		if x.flow() == u.Request && x.Extended == u.Extended {
+			return x.name, true
+		}
+	}
+	return "", false
+}
+
 // Identify reads who the engine control unit is, and which others there are.
-func (r *Reader) Identify() ([]Item, error) {
+func (r *Reader) Identify(progress func(string)) ([]Item, error) {
 	out, err := Identify(r.link)
-	if units, _ := r.known(); err == nil && len(units) > 1 {
+	if err != nil {
+		return nil, err
+	}
+	units, _ := r.known()
+	if len(units) > 1 {
 		for _, u := range units {
 			text := u.calibration
 			if text == "" {
@@ -474,5 +552,20 @@ func (r *Reader) Identify() ([]Item, error) {
 			out = append(out, Item{"Control unit: " + u.name, text})
 		}
 	}
-	return out, err
+	modules, err := r.scan(progress)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range modules {
+		if _, known := sameUnit(m.unit, units); known && len(units) > 1 {
+			continue // already in the list
+		}
+		progress("Reading who this is: " + m.name)
+		text := r.partNumber(m.unit)
+		if text == "" {
+			text = "present, does not give its number"
+		}
+		out = append(out, Item{"Control unit: " + m.name, text})
+	}
+	return out, nil
 }

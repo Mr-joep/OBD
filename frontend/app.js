@@ -310,6 +310,7 @@ function clearCar() {
     $(id).hidden = true;
     $(id).tBodies[0].replaceChildren();
   }
+  $("fault-note").hidden = true;
   carStatus("");
 }
 
@@ -792,8 +793,29 @@ $("tab-ids").onclick = () => setView("ids");
 $("tab-trace").onclick = () => setView("trace");
 $("tab-car").onclick = () => setView("car");
 $("live").onclick = () => (polling ? stopPolling() : poll());
-$("faults").onclick = () => showList("fault-list", "Reading fault codes…", () => api().Faults(), (f) => [f.unit, f.code, f.kind, f.text], "No fault codes stored in any control unit that answered.");
-$("identify").onclick = () => showList("info-list", "Reading ECU info…", () => api().Identify(), (i) => [i.name, i.text], "No information.");
+let progressFor = null; // the list that is being read
+window.runtime.EventsOn("progress", (text) => { if (progressFor) carStatus(text); });
+
+$("faults").onclick = async () => {
+  if (progressFor) return;
+  progressFor = "faults";
+  let done = "";
+  await showList("fault-list", "Reading fault codes…", async () => {
+    const r = await api().Faults();
+    const n = r.clean.length;
+    done = [n ? `No faults in ${n} control ${n === 1 ? "unit" : "units"}: ${r.clean.join(", ")}.` : "", r.note].filter(Boolean).join(" ");
+    return r.faults;
+  }, (f) => [f.unit, f.code, f.kind, f.text], "No faults found.");
+  progressFor = null;
+  $("fault-note").textContent = done;
+  $("fault-note").hidden = !done;
+};
+$("identify").onclick = async () => {
+  if (progressFor) return;
+  progressFor = "identify";
+  await showList("info-list", "Reading ECU info…", () => api().Identify(), (i) => [i.name, i.text], "No information.");
+  progressFor = null;
+};
 $("pause").onclick = () => {
   paused = !paused;
   dirty = true;

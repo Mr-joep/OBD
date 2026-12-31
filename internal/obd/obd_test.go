@@ -3,6 +3,7 @@ package obd_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -78,7 +79,8 @@ func TestBothLinks(t *testing.T) {
 			if x := got["boost"]; x < -0.02 || x > 1.21 {
 				t.Errorf("boost %v", x)
 			}
-			fs, err := r.Faults()
+			rep, err := r.Faults(func(string) {})
+			fs := rep.Faults
 			if err != nil || !reflect.DeepEqual(fs, []obd.Fault{{"Engine", "P0300", "Stored", "Misfires in several cylinders"}, {"Engine", "U0100", "Stored", "No communication with the engine control unit"}}) {
 				t.Errorf("%v %v", fs, err)
 			}
@@ -99,7 +101,7 @@ func TestOnlyReadRequests(t *testing.T) {
 	bus.Requests = func([]byte) { sent++ }
 	before := len(port.Lines)
 	bad := [][]byte{nil, {}, {0x01}, {0x04}, {0x08, 1}, {0x09, 0x0A}, {0x10, 0x03}, {0x11, 0x01}, {0x14, 0xFF, 0xFF, 0xFF},
-		{0x22, 0x01, 0x00}, {0x23, 0x11, 0}, {0x27, 0x01}, {0x2E, 0xF1, 0x90}, {0x2F, 1, 2}, {0x31, 1, 2}, {0x34, 0}, {0x35, 0}, {0x36, 1}, {0x3D, 1}, {0x22, 0xF1, 0x87, 0xF1}, {0x22, 0xF1, 0x87, 0xF1, 0x90}, {0x01, 1, 2, 3, 4, 5, 6, 7}, {0x22, 0x11, 0xF0, 0x11, 0xBD, 0x11, 0xCE, 0x11, 0xD7}}
+		{0x22, 0x01, 0x00}, {0x23, 0x11, 0}, {0x27, 0x01}, {0x2E, 0xF1, 0x90}, {0x2F, 1, 2}, {0x31, 1, 2}, {0x34, 0}, {0x35, 0}, {0x36, 1}, {0x3D, 1}, {0x22, 0xF1, 0x87, 0xF1}, {0x22, 0xF1, 0x87, 0xF1, 0x90}, {0x01, 1, 2, 3, 4, 5, 6, 7}, {0x3E, 0x80}, {0x19, 0x01, 0xFF}, {0x14, 0xFF, 0x00}, {0x18, 0x00, 0xFF, 0x00}, {0x3B, 1, 2}, {0x22, 0x11, 0xF0, 0x11, 0xBD, 0x11, 0xCE, 0x11, 0xD7}}
 	for _, req := range bad {
 		for _, l := range []obd.Link{c, e} {
 			if _, err := l.Request(req); err != obd.ErrNotAllowed {
@@ -115,7 +117,7 @@ func TestOnlyReadRequests(t *testing.T) {
 		for n := 1; n <= 4; n++ {
 			req := make([]byte, n)
 			req[0] = byte(s)
-			if obd.Allowed(req) && !strings.ContainsRune("\x01\x03\x07\x09\x0A\x22", rune(s)) {
+			if obd.Allowed(req) && !strings.ContainsRune("\x01\x03\x07\x09\x0A\x22\x3E", rune(s)) {
 				t.Errorf("service %02X is allowed", s)
 			}
 		}
@@ -213,11 +215,12 @@ func checkCivic(t *testing.T, l obd.Link) {
 	if _, ok := got["honda:part12"]; ok {
 		t.Error("this battery has 11 parts")
 	}
-	fs, err := r.Faults()
+	rep, err := r.Faults(func(string) {})
+	fs := rep.Faults
 	if err != nil || len(fs) != 4 || fs[1] != (obd.Fault{Unit: "Hybrid battery", Code: "P0A7F", Kind: "Stored", Text: "Hybrid battery deterioration"}) {
 		t.Errorf("%+v %v", fs, err)
 	}
-	info, err := r.Identify()
+	info, err := r.Identify(func(string) {})
 	if err != nil || len(info) != 6 || info[3] != (obd.Item{Name: "Control unit: Hybrid battery", Text: "1K101-RMX-E030"}) {
 		t.Errorf("%+v %v", info, err)
 	}
@@ -233,6 +236,7 @@ func TestCivicELM(t *testing.T) {
 }
 
 func TestCivicCAN(t *testing.T) {
+	t.Parallel()
 	var m *monitor.Monitor
 	l := obd.NewCANLink(func(f can.Frame) error { return m.Send(f) })
 	m = monitor.Start(sim.NewCivicBus(), nil, l.Deliver, func(monitor.Batch) {}, func(error) {})
@@ -256,7 +260,8 @@ func TestOldCar(t *testing.T) {
 	if err != nil || rs[0].Value != 90 {
 		t.Errorf("%v %v", rs, err)
 	}
-	fs, err := r.Faults()
+	rep, err := r.Faults(func(string) {})
+	fs := rep.Faults
 	if err != nil || len(fs) != 4 || fs[3].Code != "P0442" || fs[0].Kind != "Stored" {
 		t.Errorf("%+v %v", fs, err)
 	}
@@ -281,6 +286,7 @@ func TestVivaro(t *testing.T) {
 	}
 	for name, link := range map[string]func(*testing.T) obd.Link{"can": bus, "elm": elm} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			r := obd.NewReader(link(t))
 			car, err := r.Detect()
 			if err != nil || car.Maker != "Opel" || car.Model != "Vivaro" || !car.PSA || car.ECU != "9697785380" || len(car.Units) != 1 {
@@ -309,8 +315,27 @@ func TestVivaro(t *testing.T) {
 					t.Errorf("%s = %v, want %v", id, got[id], want)
 				}
 			}
-			if fs, err := r.Faults(); err != nil || len(fs) != 0 {
-				t.Errorf("%v %v", fs, err)
+			rep, err := r.Faults(func(string) {})
+			if err != nil || !reflect.DeepEqual(rep.Clean, []string{"Engine", "Steering assist"}) || len(rep.Faults) != 4 {
+				t.Fatalf("%+v %v", rep, err)
+			}
+			for i, want := range []obd.Fault{
+				{Unit: "Brakes, ABS and ESP", Code: "C0035-13", Kind: "Active now", Text: "No description in this app: open circuit"},
+				{Unit: "Brakes, ABS and ESP", Code: "U0100-87", Kind: "Stored", Text: "No communication with the engine control unit: no message received"},
+			} {
+				if rep.Faults[i] != want {
+					t.Errorf("%+v, want %+v", rep.Faults[i], want)
+				}
+			}
+			if x := rep.Faults[3]; x != (obd.Fault{Unit: "Body control unit (BSI)", Code: "B1234", Kind: "Stored", Text: "Meaning is specific to the car maker"}) {
+				t.Errorf("%+v", x)
+			}
+			if x := rep.Faults[2]; x.Unit != "Airbag" || x.Kind != "Not read" {
+				t.Errorf("%+v", x)
+			}
+			info, err := r.Identify(func(string) {})
+			if err != nil || !slices.Contains(info, obd.Item{Name: "Control unit: Brakes, ABS and ESP", Text: "9812345680"}) {
+				t.Errorf("%+v %v", info, err)
 			}
 		})
 	}

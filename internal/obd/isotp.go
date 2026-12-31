@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"canmon/internal/can"
@@ -27,6 +28,7 @@ type CANLink struct {
 	frames  chan can.Frame
 	done    chan struct{}
 	once    sync.Once
+	expect  atomic.Uint64 // reply ID of the control unit that is asked
 }
 
 // NewCANLink sends with send. Received frames must be passed to Deliver.
@@ -36,13 +38,41 @@ func NewCANLink(send func(can.Frame) error) *CANLink {
 
 // Deliver takes a received frame. It never blocks.
 func (l *CANLink) Deliver(f can.Frame) {
-	if _, ok := unitOf(f.ID, f.Extended); !ok || f.Remote || f.Len == 0 {
+	if _, ok := unitOf(f.ID, f.Extended); !ok && l.expect.Load() != replyKey(f.ID, f.Extended) || f.Remote || f.Len == 0 {
 		return
 	}
 	select {
 	case l.frames <- f:
 	default: // a gap is detected by the sequence numbers
 	}
+}
+
+func replyKey(id uint32, extended bool) uint64 {
+	if extended {
+		return 1<<32 | uint64(id)
+	}
+	return uint64(id)
+}
+
+// Present returns the control units that react to "is anyone there?".
+func (l *CANLink) Present(units []Unit) ([]Unit, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []Unit
+	for _, u := range units {
+		l.expect.Store(replyKey(u.Reply, u.Extended))
+		l.drop()
+		if err := l.transmit(u.Request, u.Extended, 2, 0x3E, 0x00); err != nil {
+			return nil, err
+		}
+		_, err := l.from(u, time.Now().Add(120*time.Millisecond))
+		if err == nil {
+			out = append(out, u)
+		} else if err != ErrNoAnswer {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func (l *CANLink) Close() error {
@@ -152,6 +182,7 @@ func (l *CANLink) RequestTo(u Unit, req []byte, _ int) ([]byte, error) {
 			u = l.units[0]
 		}
 	}
+	l.expect.Store(replyKey(u.Reply, u.Extended))
 	l.drop()
 	if err := l.transmit(u.Request, u.Extended, append([]byte{byte(len(req))}, req...)...); err != nil {
 		return nil, err
