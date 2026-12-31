@@ -290,6 +290,7 @@ type ELM struct {
 	Mute     bool          // stop answering, for tests
 	Delay    time.Duration // per question to the car
 	Lines    []string      // everything received, for tests
+	BreakAt  string        // the connection breaks after this line, for tests
 }
 
 func NewELM() *ELM { return &ELM{net: golf(car{time.Now()}), protocol: '0', echo: true} }
@@ -346,6 +347,10 @@ func (e *ELM) Write(b []byte) (int, error) {
 		e.in = rest
 		line = strings.ToUpper(strings.ReplaceAll(line, " ", ""))
 		e.Lines = append(e.Lines, line)
+		if e.BreakAt != "" && line == e.BreakAt {
+			e.closed = true
+			return len(b), nil
+		}
 		if e.Mute {
 			continue
 		}

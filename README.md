@@ -2,7 +2,7 @@
 
 A Windows desktop app, written in Go, that shows and saves live data from a car through the OBD2 port. It works with a USB-CAN adapter or an ELM327.
 
-The app can only read. It has no function to clear faults, change settings or flash a control unit.
+The app reads. The only thing it can change is clearing the fault codes of the engine, and it asks first. It has no function to change settings or flash a control unit.
 
 - [FEATURES.md](FEATURES.md): what works now and what is being worked on
 - [ROADMAP.md](ROADMAP.md): the whole plan; [PLAN.md](PLAN.md): what is still open for reading cars
@@ -82,6 +82,7 @@ Recordings can contain the VIN. Check them before sharing.
 
 - Use the app with the car parked, or let a passenger operate it.
 - Requests come from a fixed read-only list in `internal/obd/obd.go`.
+- Clearing fault codes is apart from that, in `internal/obd/clear.go`. It sends one standard command, only when the car stands still with the engine off, after a backup and your confirmation.
 - Locks per adapter are enforced in the program, not only in the window.
 - A wrong bit rate can disturb the car's network when Listen only is off, or with `slcan` firmware.
 

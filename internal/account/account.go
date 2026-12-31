@@ -1,6 +1,7 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -66,6 +67,8 @@ type state struct {
 	Revision int64                `json:"revision"`
 	Cars     map[string]car       `json:"cars"`
 	Settings map[string]settings  `json:"settings"`
+	Events   map[string]event     `json:"events"` // the history of the cars
+	Whole    bool                 `json:"whole"`  // Events has what was on the website before
 	Last     map[string]string    `json:"last"` // per car: the faults that were saved last
 	LastAt   map[string]time.Time `json:"last_at"`
 	Waiting  items                `json:"waiting"` // not on the website yet
@@ -78,6 +81,9 @@ func (s *state) fill() {
 	}
 	if s.Settings == nil {
 		s.Settings = map[string]settings{}
+	}
+	if s.Events == nil {
+		s.Events = map[string]event{}
 	}
 	if s.Last == nil {
 		s.Last = map[string]string{}
@@ -197,11 +203,13 @@ func (a *Account) Login(ctx context.Context, device string, show func(Code)) err
 		defer a.syncing.Unlock()
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		if a.s.Email != got.Email { // somebody else: nothing of the old account may mix in
-			a.s = state{Email: got.Email}
+		// Somebody else: nothing of the old account may mix in. Cars that were
+		// saved without an account do go along.
+		if a.s.Email != "" && a.s.Email != got.Email {
+			a.s = state{}
 			a.s.fill()
 		}
-		a.s.Token = got.Token
+		a.s.Email, a.s.Token = got.Email, got.Token
 		return a.save()
 	}
 	return ErrExpired
@@ -247,8 +255,19 @@ func (a *Account) Sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	a.mu.Lock()
+	whole := a.s.Whole
+	if !whole { // older versions did not keep the history
+		a.s.Revision = 0
+	}
+	a.mu.Unlock()
 	if err := a.pull(ctx, token); err != nil {
 		return a.failed(token, err)
+	}
+	if !whole {
+		a.mu.Lock()
+		a.s.Whole = true
+		a.mu.Unlock()
 	}
 	sent := false
 	var refused error
@@ -341,7 +360,16 @@ func (a *Account) pull(ctx context.Context, token string) error {
 				a.s.Settings[s.ID] = s
 			}
 		}
-		// The history itself is on the website; the program only adds to it.
+		for _, e := range got.Events {
+			if e.Deleted {
+				delete(a.s.Events, e.ID)
+			} else if !slices.ContainsFunc(a.s.Waiting.Events, func(w event) bool { return w.ID == e.ID && w.Deleted }) {
+				a.s.Events[e.ID] = e
+			}
+		}
+		if !got.More {
+			a.prune()
+		}
 		a.s.Revision, more = got.Revision, got.More
 		err := a.save()
 		a.mu.Unlock()
@@ -352,12 +380,46 @@ func (a *Account) pull(ctx context.Context, token string) error {
 	return nil
 }
 
-// forget removes a car that was deleted on the website.
+// mostEvents is how much history of one car is kept on this PC. The website
+// keeps more.
+const mostEvents = 300
+
+// history returns the events of a car, the newest first.
+func (a *Account) history(id string) []event {
+	var out []event
+	for _, e := range a.s.Events {
+		if e.Car == id {
+			out = append(out, e)
+		}
+	}
+	slices.SortFunc(out, func(x, y event) int {
+		return cmp.Or(y.Happened.Compare(x.Happened), y.Updated.Compare(x.Updated), strings.Compare(x.ID, y.ID))
+	})
+	return out
+}
+
+// prune removes history without a car, and the oldest of what is too much.
+func (a *Account) prune() {
+	maps.DeleteFunc(a.s.Events, func(_ string, e event) bool { _, ok := a.s.Cars[e.Car]; return !ok })
+	if len(a.s.Events) <= mostEvents {
+		return
+	}
+	for id := range a.s.Cars {
+		if h := a.history(id); len(h) > mostEvents {
+			for _, e := range h[mostEvents:] {
+				delete(a.s.Events, e.ID)
+			}
+		}
+	}
+}
+
+// forget removes a car with everything that belongs to it.
 func (a *Account) forget(id string) {
 	delete(a.s.Cars, id)
 	delete(a.s.Settings, id)
 	delete(a.s.Last, id)
 	delete(a.s.LastAt, id)
+	maps.DeleteFunc(a.s.Events, func(_ string, e event) bool { return e.Car == id })
 	w := &a.s.Waiting
 	w.Cars = slices.DeleteFunc(w.Cars, func(c car) bool { return c.ID == id })
 	w.Events = slices.DeleteFunc(w.Events, func(e event) bool { return e.Car == id })
@@ -378,6 +440,12 @@ func (a *Account) merge(c car) {
 		for i := range a.s.Waiting.Events {
 			if a.s.Waiting.Events[i].Car == w.ID {
 				a.s.Waiting.Events[i].Car = c.ID
+			}
+		}
+		for id, e := range a.s.Events {
+			if e.Car == w.ID {
+				e.Car = c.ID
+				a.s.Events[id] = e
 			}
 		}
 		for i := range a.s.Waiting.Settings {
@@ -428,43 +496,144 @@ func (a *Account) byVIN(vin string) (car, bool) {
 }
 
 var (
-	errNoVIN  = errors.New("this car does not tell its VIN, so the app cannot recognise it next time and cannot save it")
-	errNoCar  = errors.New("this car is not saved in your account")
-	errLogged = errors.New("log in first")
+	errNoVIN = errors.New("this car does not tell its VIN, so the app cannot recognise it next time and cannot save it")
+	errNoCar = errors.New("this car is not in the Garage")
 )
 
-// SaveCar adds the connected car to the account.
+// putCar stores a car and plans to send it.
+func (a *Account) putCar(c car) error {
+	t := now()
+	if !t.After(c.Updated) { // the clock may be behind
+		t = c.Updated.Add(time.Millisecond)
+	}
+	c.Updated = t
+	a.s.Cars[c.ID] = c
+	c.Revision = 0
+	a.s.Waiting.Cars = append(slices.DeleteFunc(a.s.Waiting.Cars, func(x car) bool { return x.ID == c.ID }), c)
+	return a.save()
+}
+
+// RenameCar changes the name; "" is the make and model.
+func (a *Account) RenameCar(id, name string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c, ok := a.s.Cars[id]
+	if !ok {
+		return errNoCar
+	}
+	c.Name = cut(strings.TrimSpace(name), 80)
+	return a.putCar(c)
+}
+
+// DeleteCar removes a car with its history, also on the website.
+func (a *Account) DeleteCar(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c, ok := a.s.Cars[id]
+	if !ok {
+		return errNoCar
+	}
+	a.forget(id)
+	if a.s.Email != "" { // otherwise it never was on the website
+		t := now()
+		if !t.After(c.Updated) {
+			t = c.Updated.Add(time.Millisecond)
+		}
+		a.s.Waiting.Cars = append(a.s.Waiting.Cars, car{item: item{ID: id, Updated: t, Deleted: true}})
+	}
+	return a.save()
+}
+
+func (a *Account) putEvent(e event) error {
+	a.s.Events[e.ID] = e
+	a.s.Waiting.Events = append(a.s.Waiting.Events, e)
+	a.prune()
+	return a.save()
+}
+
+// AddNote adds the mileage or a note to the history. km is negative when it
+// is not filled in.
+func (a *Account) AddNote(id string, km int, note string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c, ok := a.s.Cars[id]
+	if !ok {
+		return errNoCar
+	}
+	note = strings.TrimSpace(note)
+	switch {
+	case km < 0 && note == "":
+		return errors.New("fill in the mileage or a note")
+	case km > 5_000_000:
+		return errors.New("this mileage is not possible")
+	case len([]rune(note)) > 2000:
+		return errors.New("this note is too long")
+	}
+	e := event{item: item{ID: newID(), Updated: now()}, Car: id, Happened: now().Truncate(time.Second), Faults: []obd.Fault{}, Units: []string{}, Note: note}
+	if km >= 0 {
+		e.Mileage, c.Mileage = &km, &km
+		if err := a.putCar(c); err != nil {
+			return err
+		}
+	}
+	return a.putEvent(e)
+}
+
+// RemoveEvent takes one line out of the history.
+func (a *Account) RemoveEvent(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	e, ok := a.s.Events[id]
+	if !ok {
+		return nil
+	}
+	delete(a.s.Events, id)
+	a.s.Waiting.Events = slices.DeleteFunc(a.s.Waiting.Events, func(w event) bool { return w.ID == id })
+	if a.s.Email != "" {
+		a.s.Waiting.Events = append(a.s.Waiting.Events, event{item: item{ID: id, Updated: now(), Deleted: true}, Car: e.Car})
+	}
+	if e.Mileage != nil { // go back to the mileage before this one
+		if c, ok := a.s.Cars[e.Car]; ok && c.Mileage != nil && *c.Mileage == *e.Mileage {
+			c.Mileage = nil
+			for _, x := range a.history(e.Car) {
+				if x.Mileage != nil {
+					c.Mileage = x.Mileage
+					break
+				}
+			}
+			return a.putCar(c)
+		}
+	}
+	return a.save()
+}
+
+// SaveCar adds the connected car to the Garage. That works without an account.
 func (a *Account) SaveCar(vin, name string, c obd.Car) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.s.Token == "" {
-		return errLogged
-	}
 	if !obd.IsVIN(vin) {
 		return errNoVIN
 	}
 	if _, ok := a.byVIN(vin); ok {
 		return nil
 	}
-	x := car{item: item{ID: newID(), Updated: now()}, Name: cut(strings.TrimSpace(name), 80), Make: cut(c.Maker, 60), Model: cut(c.Model, 60), Year: c.Year, Engine: cut(c.Engine, 60), VIN: &vin}
-	a.s.Cars[x.ID] = x
-	a.s.Waiting.Cars = append(a.s.Waiting.Cars, x)
-	return a.save()
+	return a.putCar(car{item: item{ID: newID()}, Name: cut(strings.TrimSpace(name), 80), Make: cut(c.Maker, 60), Model: cut(c.Model, 60), Year: c.Year, Engine: cut(c.Engine, 60), VIN: &vin})
 }
 
 // again is how long the same faults are not saved a second time.
 const again = 12 * time.Hour
 
 // AddFaults adds the result of reading the faults to the history of a car. It
-// returns false if the car is not saved, or nothing changed.
-func (a *Account) AddFaults(vin string, r obd.FaultReport) (bool, error) {
+// returns false if the car is not saved, or nothing changed. With a note it is
+// always added.
+func (a *Account) AddFaults(vin string, r obd.FaultReport, note string) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c, ok := a.byVIN(vin)
-	if !ok || a.s.Token == "" {
+	if !ok {
 		return false, nil
 	}
-	e := event{item: item{ID: newID(), Updated: now()}, Car: c.ID, Happened: now().Truncate(time.Second), Faults: []obd.Fault{}, Units: slices.Clone(r.Clean)}
+	e := event{item: item{ID: newID(), Updated: now()}, Car: c.ID, Happened: now().Truncate(time.Second), Faults: []obd.Fault{}, Units: append([]string{}, r.Clean...), Note: cut(note, 2000)}
 	for _, f := range r.Faults {
 		if !slices.Contains(e.Units, f.Unit) {
 			e.Units = append(e.Units, f.Unit)
@@ -478,12 +647,11 @@ func (a *Account) AddFaults(vin string, r obd.FaultReport) (bool, error) {
 		e.Units = e.Units[:100]
 	}
 	same, _ := json.Marshal([]any{e.Faults, e.Units})
-	if a.s.Last[c.ID] == string(same) && time.Since(a.s.LastAt[c.ID]) < again {
+	if note == "" && a.s.Last[c.ID] == string(same) && time.Since(a.s.LastAt[c.ID]) < again {
 		return false, nil
 	}
 	a.s.Last[c.ID], a.s.LastAt[c.ID] = string(same), time.Now()
-	a.s.Waiting.Events = append(a.s.Waiting.Events, e)
-	return true, a.save()
+	return true, a.putEvent(e)
 }
 
 // Settings returns what was chosen for a car, or nil.
@@ -501,7 +669,7 @@ func (a *Account) SetSettings(vin string, data json.RawMessage) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c, ok := a.byVIN(vin)
-	if !ok || a.s.Token == "" {
+	if !ok {
 		return errNoCar
 	}
 	if string(a.s.Settings[c.ID].Data) == string(data) {
@@ -566,7 +734,70 @@ type CarInfo struct {
 	Name    string `json:"name"`
 	About   string `json:"about"`
 	Waiting bool   `json:"waiting"` // not on the website yet
-	URL     string `json:"url"`
+	URL     string `json:"url"`     // on the website; "" if it is not there
+	Mileage int    `json:"mileage"` // -1 if unknown
+}
+
+// Event is a line of the history as the window shows it.
+type Event struct {
+	ID      string      `json:"id"`
+	Time    int64       `json:"time"` // ms
+	Mileage int         `json:"mileage"`
+	Faults  []obd.Fault `json:"faults"`
+	Units   []string    `json:"units"`
+	Note    string      `json:"note"`
+}
+
+// Page is everything about one car, without its VIN.
+type Page struct {
+	CarInfo
+	Make    string  `json:"make"`
+	Model   string  `json:"model"`
+	Year    int     `json:"year"`
+	Engine  string  `json:"engine"`
+	History []Event `json:"history"` // newest first
+}
+
+func kilometres(m *int) int {
+	if m == nil {
+		return -1
+	}
+	return *m
+}
+
+// Page describes one car.
+func (a *Account) Page(id string) (Page, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c, ok := a.s.Cars[id]
+	if !ok {
+		return Page{}, errNoCar
+	}
+	out := Page{CarInfo: a.info(c), Make: c.Make, Model: c.Model, Year: c.Year, Engine: c.Engine, History: []Event{}}
+	for _, e := range a.history(id) {
+		out.History = append(out.History, Event{e.ID, e.Happened.UnixMilli(), kilometres(e.Mileage), append([]obd.Fault{}, e.Faults...), append([]string{}, e.Units...), e.Note})
+	}
+	return out, nil
+}
+
+func (a *Account) info(c car) CarInfo {
+	about := strings.TrimSpace(c.Make + " " + c.Model)
+	name := c.Name
+	if name == "" {
+		name = about
+	}
+	if name == "" {
+		name = "Car without a name"
+	}
+	if c.Year > 0 {
+		about = strings.TrimSpace(fmt.Sprintf("%s %d", about, c.Year))
+	}
+	out := CarInfo{ID: c.ID, Name: name, About: about, Mileage: kilometres(c.Mileage)}
+	out.Waiting = slices.ContainsFunc(a.s.Waiting.Cars, func(w car) bool { return w.ID == c.ID })
+	if a.s.Token != "" && c.Revision > 0 {
+		out.URL = a.api.server + "/cars/" + c.ID
+	}
+	return out
 }
 
 // Status is what the window shows.
@@ -592,27 +823,14 @@ func (a *Account) Status(vin string, connected bool) Status {
 		out.Synced = a.s.Synced.UnixMilli()
 	}
 	for _, id := range slices.Sorted(maps.Keys(a.s.Cars)) {
-		c := a.s.Cars[id]
-		about := strings.TrimSpace(c.Make + " " + c.Model)
-		if c.Year > 0 {
-			about = strings.TrimSpace(fmt.Sprintf("%s %d", about, c.Year))
-		}
-		name := c.Name
-		if name == "" {
-			name = strings.TrimSpace(c.Make + " " + c.Model)
-		}
-		if name == "" {
-			name = "Car without a name"
-		}
-		waiting := slices.ContainsFunc(a.s.Waiting.Cars, func(w car) bool { return w.ID == id })
-		out.Cars = append(out.Cars, CarInfo{id, name, about, waiting, a.api.server + "/cars/" + id})
+		out.Cars = append(out.Cars, a.info(a.s.Cars[id]))
 	}
 	slices.SortStableFunc(out.Cars, func(x, y CarInfo) int { return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)) })
 	if connected {
 		c, ok := a.byVIN(vin)
 		out.Current = c.ID
 		out.NoVIN = !obd.IsVIN(vin)
-		out.CanSave = !ok && !out.NoVIN && out.LoggedIn
+		out.CanSave = !ok && !out.NoVIN
 	}
 	return out
 }

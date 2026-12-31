@@ -20,9 +20,10 @@ func text(s string) string { return fmt.Sprintf("%X", s) }
 func parked(running bool) func(car) network {
 	return func(c car) network {
 		var asked atomic.Int64
+		var cleared atomic.Bool
 		engine := map[string]string{
 			"010D": "410D00", "0900": "490050000000", "0902": "490201" + text(ParkedVIN), "03": "430203 00C100", "07": "4700", "0A": "4A00",
-			"020000": "42000008100000", "020500": "42050082", "020C00": "420C000C80",
+			"020000": "42000008100000", "020200": "4202000300", "020500": "42050082", "020C00": "420C000C80",
 			"0600": "460080000000", "0601": "4601810A0BB80000FFFF",
 			"22F190": "62F190" + text(ParkedVIN), "22F18C": "62F18C" + text(ParkedSerial), "22F17C": "62F17C" + text("BPD-A0114.09.1800274913"),
 			// Blocks that contain them somewhere in the middle.
@@ -35,6 +36,16 @@ func parked(running bool) func(car) network {
 			delete(engine, "010C")
 		}
 		one := func(req []byte) [][]byte {
+			if string(req) == "\x04" {
+				if running { // most real cars also want the engine off
+					return [][]byte{{0x7F, 0x04, 0x22}}
+				}
+				cleared.Store(true)
+				return [][]byte{{0x44}}
+			}
+			if string(req) == "\x03" && cleared.Load() {
+				return [][]byte{{0x43, 1, 0xC1, 0x00}} // this fault is still there, so it comes back
+			}
 			if s, ok := engine[fmt.Sprintf("%X", req)]; ok {
 				return [][]byte{bytesOf(s)}
 			}

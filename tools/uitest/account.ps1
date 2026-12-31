@@ -20,7 +20,7 @@ Press-Id 'welcome-next'; Press-Id 'welcome-connect'; [void](Wait-Id 'welcome-sav
 Press-Id 'welcome-save-car'; "4: $(Wait-Text 'welcome' 'Saved')"
 Press-Id 'welcome-next'; Save-Shot "$tag-5"; Press-Id 'welcome-next'
 "car tab: $(Text-In 'car')"
-Press-Id 'faults'; [void](Wait-Id 'fault-list' 40)
+Press-Id 'tab-diagnose'; Press-Id 'faults'; [void](Wait-Id 'fault-list' 40)
 Press-Id 'tab-scan'; (Wait-Id 'scan-parked').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep -Milliseconds 300
 (Find-Id 'scan-quick').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Press-Id 'scan-idle'; Start-Sleep -Milliseconds 800
 $e=(Get-Date).AddSeconds(30); while((Get-Date) -lt $e){ $x=Find-Id 'scan-send'; if($x -and $x.Current.IsEnabled){break}; Start-Sleep -Milliseconds 300 }

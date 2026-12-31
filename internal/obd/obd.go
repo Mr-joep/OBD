@@ -1,5 +1,6 @@
-// Package obd asks the engine control unit for data. Only the requests in
-// Allowed can be sent; they read data and change nothing in the car.
+// Package obd asks the engine control unit for data. The requests in Allowed
+// and AllowedInScan read data and change nothing in the car. The only exception
+// is clearing fault codes, which has its own way in clear.go.
 package obd
 
 import (
@@ -90,6 +91,9 @@ func match(req, msg []byte) (final bool, err error) {
 			return false, nil
 		}
 		return true, Refused{msg[2]}
+	}
+	if req[0] == 0x04 { // done, without anything behind it
+		return len(msg) > 0 && msg[0] == 0x44, nil
 	}
 	if len(msg) < 2 || msg[0] != req[0]+0x40 {
 		return false, nil

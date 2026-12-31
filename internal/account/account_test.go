@@ -109,7 +109,7 @@ func (w *website) ServeHTTP(res http.ResponseWriter, r *http.Request) {
 				switch {
 				case w.full && kind == "cars":
 					results[key] = "full"
-				case kind == "events" && had:
+				case kind == "events" && had && x["deleted"] != true:
 					results[key] = "exists"
 				case had && old["updated_at"].(string) >= x["updated_at"].(string):
 					results[key] = "older"
@@ -208,25 +208,22 @@ func TestLogin(t *testing.T) {
 func TestCarsAndHistory(t *testing.T) {
 	w, _, open := setup(t)
 	a := open()
-	if err := a.SaveCar(vin, "", golf); err != errLogged {
-		t.Errorf("saving without login: %v", err)
-	}
 	login(t, a)
 	if err := a.SaveCar("", "", golf); err != errNoVIN {
 		t.Errorf("without VIN: %v", err)
 	}
 	report := obd.FaultReport{Faults: []obd.Fault{{Unit: "Engine", Code: "P0300", Kind: "Stored", Text: "Misfires"}}, Clean: []string{"Airbag"}}
-	if added, _ := a.AddFaults(vin, report); added {
+	if added, _ := a.AddFaults(vin, report, ""); added {
 		t.Error("history of a car that is not saved")
 	}
 	a.SaveCar(vin, " My Golf ", golf)
 	a.SaveCar(vin, "Twice", golf)
 	for i, want := range []bool{true, false} {
-		if added, err := a.AddFaults(vin, report); added != want || err != nil {
+		if added, err := a.AddFaults(vin, report, ""); added != want || err != nil {
 			t.Errorf("reading %d: %v %v", i, added, err)
 		}
 	}
-	if added, _ := a.AddFaults(vin, obd.FaultReport{Clean: []string{"Engine", "Airbag"}}); !added {
+	if added, _ := a.AddFaults(vin, obd.FaultReport{Clean: []string{"Engine", "Airbag"}}, ""); !added {
 		t.Error("other faults are something new")
 	}
 	a.SetSettings(vin, json.RawMessage(`{"values":["01:0C"]}`))
@@ -263,7 +260,7 @@ func TestCarsAndHistory(t *testing.T) {
 		t.Errorf("%s and %s", x, y)
 	}
 	// Deleted on the website: gone everywhere, with what still waited.
-	a.AddFaults(vin, obd.FaultReport{Clean: []string{"Engine"}})
+	a.AddFaults(vin, obd.FaultReport{Clean: []string{"Engine"}}, "")
 	w.Lock()
 	for id := range w.rows["cars"] {
 		w.put("cars", map[string]any{"id": id, "updated_at": "2030-01-01T00:00:00Z", "deleted": true})
@@ -289,7 +286,7 @@ func TestOffline(t *testing.T) {
 	a.api.server, b.api.server = "http://127.0.0.1:1", "http://127.0.0.1:1"
 	for _, x := range []*Account{a, b} {
 		x.SaveCar(vin, "Golf", golf)
-		x.AddFaults(vin, obd.FaultReport{Clean: []string{"Engine"}})
+		x.AddFaults(vin, obd.FaultReport{Clean: []string{"Engine"}}, "")
 		x.SetSettings(vin, json.RawMessage(`{}`))
 		if err := x.Sync(context.Background()); err != ErrOffline || x.Status("", false).Waiting != 3 {
 			t.Errorf("offline: %v %+v", err, x.Status("", false))
@@ -309,7 +306,7 @@ func TestOffline(t *testing.T) {
 	}
 
 	// The device is removed on the website: log in again, nothing is lost.
-	a.AddFaults(vin, obd.FaultReport{Clean: []string{"Engine", "Gearbox"}})
+	a.AddFaults(vin, obd.FaultReport{Clean: []string{"Engine", "Gearbox"}}, "")
 	w.Lock()
 	w.tokens = map[string]bool{}
 	w.polls = 0

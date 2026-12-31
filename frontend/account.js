@@ -24,16 +24,12 @@ function showAccount(s) {
   $("sync-state").textContent = [s.synced ? `Last time: ${new Date(s.synced).toLocaleString()}` : "Not synced yet",
     s.waiting ? `${s.waiting} ${s.waiting === 1 ? "change waits" : "changes wait"} to be sent` : ""].filter(Boolean).join(" · ");
 
-  $("account-lists").hidden = !s.loggedIn;
+  $("account-scans").hidden = !s.loggedIn;
   $("no-cars").hidden = s.cars.length > 0;
-  $("car-list").replaceChildren(...s.cars.map((c) => {
-    const li = listItem(c.name, [c.about !== c.name && c.about, c.id === s.current && "connected now", c.waiting && "not on the website yet"], c.url);
-    if (c.waiting) li.querySelector("button").disabled = true;
-    return li;
-  }));
+  $("car-list").replaceChildren(...s.cars.map(carCard));
 
   const connected = !!s.current || s.canSave || s.noVIN;
-  $("account-car").hidden = !connected || !s.loggedIn;
+  $("account-car").hidden = !connected;
   $("account-save").hidden = $("welcome-save").hidden = !s.canSave;
   const text = mine ? `Saved as “${mine.name}”. Fault codes that you read are added to its history, and the app remembers your chosen values.`
     : s.noVIN ? "This car does not tell its VIN, so the app cannot recognise it and cannot save it."
@@ -161,6 +157,7 @@ async function carFound() {
   if (!data) return carChoice();
   if (Array.isArray(data.values) && data.values.every((v) => typeof v === "string") && !polling) remember("values", data.values);
   if ([...$("interval").options].some((o) => o.value === data.interval)) { $("interval").value = data.interval; remember("interval", data.interval); }
+  takeAlarms(data.alarms);
   if (typeof data.graphs === "boolean") { $("graphs").checked = data.graphs; remember("graphs", data.graphs); }
 }
 
@@ -168,9 +165,9 @@ async function carFound() {
 // later, but not while live values are read.
 let choiceTimer = 0;
 async function carChoice() {
-  if (!accountStatus.current || !accountStatus.loggedIn) return;
+  if (!accountStatus.current) return;
   try {
-    await api().SetCarSettings(JSON.stringify({ values: picked().map((v) => v.id), interval: $("interval").value, graphs: $("graphs").checked }));
+    await api().SetCarSettings(JSON.stringify({ values: picked().map((v) => v.id), interval: $("interval").value, graphs: $("graphs").checked, alarms }));
   } catch (err) {
     return accountNote(plain(err), true);
   }
@@ -178,7 +175,7 @@ async function carChoice() {
   clearTimeout(choiceTimer);
   const later = () => {
     if (polling || scanning) return (choiceTimer = setTimeout(later, 5000));
-    if (accountStatus.waiting) api().SyncAccount().catch(() => {}).then(accountRefresh);
+    if (accountStatus.waiting && accountStatus.loggedIn) api().SyncAccount().catch(() => {}).then(accountRefresh);
   };
   choiceTimer = setTimeout(later, 5000);
 }

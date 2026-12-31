@@ -52,6 +52,8 @@
 </div>
 <nav hidden>
   <button id="tab-car" aria-pressed="false">Car data</button>
+  <button id="tab-diagnose" aria-pressed="false">Fault codes</button>
+  <button id="tab-drive" aria-pressed="false">Driving screen</button>
   <button id="tab-scan" aria-pressed="false">Scan car</button>
   <button id="tab-ids" aria-pressed="false">Traffic by ID</button>
   <button id="tab-trace" aria-pressed="false">Traffic list</button>
@@ -66,8 +68,20 @@
     <button class="tile" id="tile-live">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 14l4-5"/><circle cx="12" cy="14" r="1.5"/></svg>
       <span class="tile-title">Live reading</span>
-      <span class="tile-about">Connect to a car: live values, graphs, fault codes and scan</span>
+      <span class="tile-about">Connect to a car: live values, graphs and scan</span>
       <span class="tile-state" id="state-live"></span>
+    </button>
+    <button class="tile" id="tile-diagnose">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h3l2-2h6l2 3h3l2 2v5h-2l-2 2H8l-2-2H3z"/><path d="M12 9v4"/><path d="M12 15.5v.01"/></svg>
+      <span class="tile-title">Fault codes</span>
+      <span class="tile-about">Read what is wrong in all control units, and clear it after a repair</span>
+      <span class="tile-state" id="state-diagnose"></span>
+    </button>
+    <button class="tile" id="tile-drive">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15a5 5 0 0 1 10 0"/><path d="M12 15l2.5-3"/></svg>
+      <span class="tile-title">Driving screen</span>
+      <span class="tile-about">Large values and alarms, to see at a glance</span>
+      <span class="tile-state" id="state-drive"></span>
     </button>
     <button class="tile" id="tile-recordings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M10.5 9v6l4.5-3z"/></svg>
@@ -78,7 +92,7 @@
     <button class="tile" id="tile-garage">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V9l9-5 9 5v11"/><path d="M7 20v-4l1.5-3.5h7L17 16v4"/><path d="M7 16h10"/></svg>
       <span class="tile-title">Garage</span>
-      <span class="tile-about">Your cars with their history, your scans and your account</span>
+      <span class="tile-about">Your cars with their history, and your account</span>
       <span class="tile-state" id="state-garage"></span>
     </button>
     <button class="tile" id="tile-settings">
@@ -91,7 +105,7 @@
   <section id="recordings" hidden>
     <div id="recordings-busy" class="line" hidden><span>You are connected to a car. Disconnect to open a recording.</span> <button id="recordings-disconnect">Disconnect</button></div>
     <p id="recordings-note" role="status"></p>
-    <table id="recording-list"><thead><tr><th>Recorded</th><th>Contents</th><th class="num">Size</th><th></th></tr></thead><tbody></tbody></table>
+    <table id="recording-list"><thead><tr><th>Recorded</th><th>Car</th><th class="num">Length</th><th>Contents</th><th class="num">Size</th><th></th></tr></thead><tbody></tbody></table>
   </section>
   <table id="ids" hidden>
     <thead><tr><th>ID</th><th class="num">Count</th><th class="num">Every (ms)</th><th class="num">Len</th><th>Data</th><th>ASCII</th></tr></thead>
@@ -108,7 +122,6 @@
     <p id="car-tools">
       <button id="choose">Choose values…</button>
       <button id="live" aria-pressed="false">Read live values</button>
-      <button id="faults">Read fault codes</button>
       <button id="identify">Read ECU info</button>
       <label>Sample time
         <select id="interval">
@@ -125,9 +138,37 @@
       <tbody></tbody>
     </table>
     <div id="charts" hidden></div>
+    <table id="info-list" hidden><thead><tr><th>Engine control unit</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+  <section id="diagnose" hidden>
+    <p id="diagnose-tools"><button id="faults" class="primary">Read fault codes</button> <button id="clear-open">Clear fault codes…</button> <span id="diagnose-status" role="status"></span></p>
+    <p id="clear-result" role="status" hidden></p>
     <table id="fault-list" hidden><thead><tr><th>Control unit</th><th>Fault code</th><th>Type</th><th>Meaning</th></tr></thead><tbody></tbody></table>
     <p id="fault-note" role="status" hidden></p>
-    <table id="info-list" hidden><thead><tr><th>Engine control unit</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+  <section id="drive" hidden>
+    <div id="drive-tools" class="bar">
+      <button id="drive-full" class="primary">Full screen</button> <button id="drive-choose">Choose values…</button> <button id="drive-rec">Start recording</button>
+      <span class="gap"></span>
+      <label><input type="checkbox" id="drive-sound"> Sound with an alarm</label>
+    </div>
+    <div id="gauges" role="group" aria-label="Live values"></div>
+    <p id="drive-note" hidden></p>
+    <p id="drive-help">Press a value to set an alarm. Do that while parked, and let a passenger look at the screen while you drive.</p>
+  </section>
+  <section id="mycar" hidden>
+    <div class="line"><button id="mycar-back">‹ All cars</button> <span id="mycar-about"></span></div>
+    <p id="mycar-status" role="status"></p>
+    <div class="line"><label>Name <input id="mycar-name" maxlength="80"></label> <button id="mycar-rename">Save name</button> <button id="mycar-online">Open on the website</button></div>
+    <h2>Add to the history</h2>
+    <div class="line"><label>Mileage (km) <input id="mycar-km" type="number" min="0" max="5000000" step="1"></label> <label class="wide">Note <input id="mycar-note" maxlength="2000" placeholder="e.g. new spark plugs"></label> <button id="mycar-add" class="primary">Add</button></div>
+    <h2>History</h2>
+    <p id="mycar-no-history">Nothing yet. When you read the fault codes of this car, the result appears here.</p>
+    <ol id="mycar-history"></ol>
+    <h2>Recordings</h2>
+    <p id="mycar-no-recordings">No recordings of this car yet. For an older one, choose this car under Recordings, with “Change…”.</p>
+    <table id="mycar-recordings"><thead><tr><th>Recorded</th><th class="num">Length</th><th>Contents</th><th class="num">Size</th><th></th></tr></thead><tbody></tbody></table>
+    <p class="end"><button id="mycar-delete">Delete this car</button></p>
   </section>
   <section id="scan" hidden>
     <p>A scan makes one file with everything that is needed to add support for your car. It only reads; it changes nothing in the car.</p>
@@ -191,9 +232,25 @@
     </div>
   </section>
   <section id="account" hidden>
+    <p id="account-note" role="status"></p>
+    <div id="account-car" hidden>
+      <h2>Connected car</h2>
+      <p id="account-car-text"></p>
+      <div class="line" id="account-save"><label>Name <input id="account-car-name" maxlength="80" placeholder="e.g. My Golf"></label> <button id="save-car" class="primary">Save this car</button></div>
+    </div>
+    <div id="account-lists">
+      <h2>My cars</h2>
+      <p id="no-cars">No cars yet. Connect to a car, and save it here.</p>
+      <div id="car-list" role="group" aria-label="My cars"></div>
+      <div id="account-scans" hidden>
+      <h2>My scans</h2>
+      <p id="no-scans">You have not sent a scan yet. Make one under Live reading, on the tab Scan car.</p>
+      <ul id="scan-list"></ul>
+      </div>
+    </div>
     <div id="account-out">
-      <h2>Log in</h2>
-      <p>With an account you keep your cars with their history on every laptop, and you can send scans. The app works the same without one.</p>
+      <h2>Account</h2>
+      <p>Your cars are kept on this PC. With an account you also have them on your other laptops, and you can send scans. When you log in, the cars on this PC are added to your account.</p>
       <div class="line"><button id="login" class="primary">Log in…</button> <button id="register">Create an account…</button></div>
     </div>
     <div class="login-wait" hidden>
@@ -201,21 +258,6 @@
       <p>Your browser opens a page. Log in there and check that it shows this code:</p>
       <p class="login-code"></p>
       <div class="line"><button class="login-again">Open the page again</button> <button class="login-cancel">Cancel</button></div>
-    </div>
-    <p id="account-note" role="status"></p>
-    <div id="account-car" hidden>
-      <h2>Connected car</h2>
-      <p id="account-car-text"></p>
-      <div class="line" id="account-save"><label>Name <input id="account-car-name" maxlength="80" placeholder="e.g. My Golf"></label> <button id="save-car" class="primary">Save this car</button></div>
-    </div>
-    <div id="account-lists" hidden>
-      <h2>My cars</h2>
-      <p id="no-cars">No cars yet. Connect to a car, and save it here.</p>
-      <ul id="car-list"></ul>
-      <p>You can change the name of a car or delete it on the website.</p>
-      <h2>My scans</h2>
-      <p id="no-scans">You have not sent a scan yet. Make one under Live reading, on the tab Scan car.</p>
-      <ul id="scan-list"></ul>
     </div>
     <div id="account-in" hidden>
       <h2>Account</h2>
@@ -292,12 +334,49 @@
     <button id="picker-ok" class="primary">Read selected</button>
   </div>
 </dialog>
+<dialog id="clear-dialog" aria-labelledby="clear-title">
+  <h2 id="clear-title">Clear fault codes</h2>
+  <p id="clear-status" role="status"></p>
+  <div id="clear-plan" hidden>
+    <ul id="clear-checks"></ul>
+    <p id="clear-codes-text"><b>These can be cleared:</b></p>
+    <ul id="clear-codes"></ul>
+    <p id="clear-stay-text"><b>These stay.</b> The app cannot clear ABS, airbag and other control units, and permanent codes only go away by themselves:</p>
+    <ul id="clear-stay"></ul>
+    <div id="clear-allowed">
+      <p><b>Good to know</b></p>
+      <ul>
+        <li>Clearing repairs nothing. If the cause is still there, the code comes back.</li>
+        <li>The self-tests of the car start again. It can fail an inspection until you have driven for some days.</li>
+        <li>Learned values, such as fuel trims, may be lost. The engine can run a little different at first.</li>
+        <li>The fault codes are saved: <span id="clear-file"></span></li>
+      </ul>
+      <label class="check"><input type="checkbox" id="clear-sure"> I have read this, and the car is parked with the handbrake on</label>
+    </div>
+  </div>
+  <div class="bar"><span class="gap"></span><button id="clear-cancel">Cancel</button> <button id="clear-ok" class="danger">Clear fault codes</button></div>
+</dialog>
+<dialog id="alarm-dialog" aria-labelledby="alarm-title">
+  <h2 id="alarm-title"></h2>
+  <div class="line"><label>Warn below <input id="alarm-low" type="number" step="any"> <span class="alarm-unit"></span></label></div>
+  <div class="line"><label>Warn above <input id="alarm-high" type="number" step="any"> <span class="alarm-unit"></span></label></div>
+  <p>Leave a field empty if you do not need it. What is normal differs per car; look it up in the manual.</p>
+  <p id="alarm-problem" class="bad" role="status"></p>
+  <div class="bar"><button id="alarm-off">No alarm</button><span class="gap"></span><button id="alarm-cancel">Cancel</button> <button id="alarm-ok" class="primary">Save</button></div>
+</dialog>
+<dialog id="change-dialog" aria-labelledby="change-title">
+  <h2 id="change-title">Change recording</h2>
+  <div class="line"><label>Name <input id="change-name" maxlength="120" spellcheck="false"></label></div>
+  <div class="line"><label>Car <select id="change-car"></select></label></div>
+  <p id="change-problem" class="bad" role="status"></p>
+  <div class="bar"><button id="change-delete" class="danger">Delete</button><span class="gap"></span><button id="change-cancel">Cancel</button> <button id="change-ok" class="primary">Save</button></div>
+</dialog>
 <dialog id="welcome" aria-labelledby="welcome-title">
   <p id="welcome-step"></p>
   <h2 id="welcome-title" tabindex="-1"></h2>
   <div data-step="Welcome">
     <p>This app shows what your car knows: live values, fault codes and all control units.</p>
-    <p><b>It only reads.</b> It cannot clear faults or change anything in the car.</p>
+    <p><b>It only reads.</b> The only exception is clearing fault codes, and that never happens without asking you first.</p>
     <p>In a few steps you are ready to go. You can skip everything and find it again under Settings.</p>
   </div>
   <div data-step="Choose your adapter" hidden>
@@ -311,7 +390,7 @@
   </div>
   <div data-step="Your account" hidden>
     <div id="welcome-out">
-      <p>With an account you keep your cars and their history, also on another laptop. You can also send a scan, so that we can add support for your car.</p>
+      <p>The app keeps your cars and their history on this PC. With an account you have them on another laptop too. You can also send a scan, so that we can add support for your car.</p>
       <p>You do not need one: you can skip this.</p>
       <div class="line"><button id="welcome-login" class="primary">Log in…</button> <button id="welcome-register">Create an account…</button></div>
     </div>
@@ -331,7 +410,9 @@
   </div>
   <div data-step="Ready" hidden>
     <ul>
-      <li><b>Live reading</b>: live values, graphs and fault codes. Start with “Choose values…”. The tab Scan car makes a file that helps us to support your car better.</li>
+      <li><b>Live reading</b>: live values and graphs. Start with “Choose values…”. The tab Scan car makes a file that helps us to support your car better.</li>
+      <li><b>Fault codes</b>: what is wrong, in all control units.</li>
+      <li><b>Driving screen</b>: large values, with alarms.</li>
       <li><b>Recordings</b>: look back at an earlier drive.</li>
       <li><b>Garage</b>: your cars and scans.</li>
     </ul>
@@ -339,11 +420,15 @@
   </div>
   <div class="bar"><button id="welcome-skip">Skip</button> <span class="gap"></span> <button id="welcome-back">Back</button> <button id="welcome-next" class="primary">Next</button></div>
 </dialog>
+<p id="alarm" role="alert" hidden></p>
 <footer><span id="status" role="status">Ready</span><span class="gap"></span><span id="counts"></span></footer>
 <script src="app.js"></script>
 <script src="replay.js"></script>
 <script src="scan.js"></script>
 <script src="account.js"></script>
+<script src="garage.js"></script>
+<script src="drive.js"></script>
+<script src="faults.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

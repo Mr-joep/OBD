@@ -380,11 +380,13 @@ From here the app can cause damage. **Every step needs its own approval from the
 - [ ] Read back afterwards. A log per car that cannot be switched off.
 - [ ] Recovery: what to do when the connection drops halfway, tested in the simulator by dropping it at every step.
 
+**For clearing faults (8.1) this is done in a simpler way:** a permission for one time, 5 minutes and one connection, instead of a Change mode. The limit is 12.0 V instead of 12.5 V: a healthy battery with the ignition on is often just below 12.5 V, and clearing takes a moment. The Change mode is still needed before 8.2.
+
 ### Steps
 
 | Step | What | Condition |
 |---|---|---|
-| 8.1 | **Clear faults**, after saving them | ELM327 allowed. Warn that inspection self-tests start again |
+| 8.1 (built, simulator only) | **Clear faults**, after saving them | ELM327 allowed. Warn that inspection self-tests start again |
 | 8.2 | **Service functions**: service interval, electronic parking brake, register a battery, steering angle, filter cleaning | One function on one car type at a time |
 | 8.3 | **Test parts**: fan, lights, pumps | Warn about moving parts; stop when the window closes |
 | 8.4 | **Coding and adaptation** | Backup first, restore with one button. Only with a CAN adapter or J2534 |

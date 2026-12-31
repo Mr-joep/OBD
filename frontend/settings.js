@@ -14,6 +14,7 @@ const DEFAULTS = {
   awake: true,
   graphSeconds: 60,
   textSize: 100, // %
+  alarmSound: true,
   devMode: false, // offer the simulated cars
 };
 let settings = { ...DEFAULTS, ...recall("settings", {}) };
@@ -26,6 +27,7 @@ function set(key, v) {
 
 function applySettings() {
   document.documentElement.lang = settings.language;
+  $("drive-sound").checked = settings.alarmSound;
   document.documentElement.style.setProperty("--zoom", settings.textSize / 100);
   for (const c of charts) {
     c.dirty = true;
@@ -201,7 +203,7 @@ async function afterConnect(live = false, recordToo = false) {
       if (!here()) return;
     }
   }
-  if (here() && !polling && (settings.autoLive || live)) poll();
+  if (here() && !polling && (settings.autoLive || live || view === "drive")) poll();
 }
 
 setInterval(() => { if (running && settings.awake) api().StayAwake(); }, 30000);

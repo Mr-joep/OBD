@@ -15,7 +15,7 @@ h1:focus { outline: none; }
 #connection-state.on, .tile-state.on { color: var(--good); }
 #can-options, #player-list, #player-now { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 #player-name { overflow-wrap: anywhere; }
-#home { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-content: center; max-width: 900px; min-height: 100%; margin: auto; padding: 24px; }
+#home { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-content: center; max-width: 1240px; min-height: 100%; margin: auto; padding: 24px; }
 .tile { display: grid; grid-template-columns: auto 1fr; align-content: start; gap: 6px 16px; min-height: 160px; padding: 22px; text-align: left; background: var(--panel); border-radius: 10px; cursor: pointer; }
 .tile:hover:not(:disabled) { background: #232933; }
 .tile svg { grid-row: 1 / 4; width: 52px; height: 52px; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -33,6 +33,7 @@ button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled, select:disabled { opacity: .5; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button.primary { background: #1767b5; }
+button.danger { background: #8f2f2f; }
 button.primary.running { background: #a33636; }
 button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 #traffic-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -40,7 +41,9 @@ button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 #car > p { padding: 0 12px; }
 #car table { margin-bottom: 20px; }
 #car-status { margin-left: 8px; color: var(--dim); }
-#car-status.bad { color: var(--bad); }
+#diagnose-status { margin-left: 8px; color: var(--dim); }
+#diagnose > p { padding: 0 12px; }
+#diagnose-status.bad, #clear-result.bad, #clear-status.bad, #mycar p.bad, dialog p.bad, #car-status.bad { color: var(--bad); }
 .sent { color: var(--accent); }
 #warning { margin: 0; padding: 6px 12px; color: var(--warn); border-bottom: 1px solid var(--line); }
 main { flex: 1; overflow: auto; }
@@ -108,7 +111,7 @@ dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
 #settings p.bad { color: var(--bad); }
 #settings #settings-note:not(.bad) { color: var(--accent); }
 #set-folder, #version { color: var(--dim); overflow-wrap: anywhere; }
-#fault-note { margin: -8px 0 20px; color: var(--dim); }
+#fault-note { margin: 12px 0 20px; color: var(--dim); }
 #scan { max-width: 860px; padding: 4px 20px 24px; }
 #scan h2 { margin: 20px 0 8px; padding-bottom: 4px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--line); }
 #scan p { margin: 4px 0; color: var(--dim); }
@@ -133,10 +136,12 @@ dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
 #sync-state { color: var(--dim); }
 #account p.bad, #welcome p.bad { color: var(--bad); }
 #account ul { margin: 8px 0; padding: 0; list-style: none; }
-#account #car-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+#car-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin: 8px 0; }
+.car-card { display: flex; flex-direction: column; gap: 6px; min-height: 96px; padding: 14px; text-align: left; background: var(--panel); border-radius: 8px; cursor: pointer; }
+.car-card b { font-size: 16px; }
+.car-card span { color: var(--dim); }
+.car-card em { color: var(--good); font-style: normal; }
 #account li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-#account #car-list li { flex-direction: column; align-items: flex-start; gap: 6px; padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
-#account #car-list b { font-size: 15px; }
 #account li span { flex: 1; color: var(--dim); }
 #account .login-code, #welcome .login-code { margin: 10px 0; font: 600 26px Consolas, monospace; letter-spacing: 3px; color: var(--text); }
 #car-saved { margin: 4px 0 0; color: var(--dim); }
@@ -147,3 +152,53 @@ dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
 #welcome-step { margin: 0; color: var(--dim); }
 #welcome .check { display: flex; align-items: baseline; gap: 8px; min-height: 26px; color: var(--text); }
 #welcome li { margin-bottom: 6px; }
+#drive { padding: 12px; }
+#drive p { margin: 12px 0 0; color: var(--dim); }
+#gauges { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 12px; }
+#gauges.off { opacity: .45; }
+.gauge { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 170px; padding: 14px; background: var(--panel); border-width: 2px; border-radius: 10px; cursor: pointer; }
+.gauge-name { font-size: 16px; color: var(--dim); text-align: center; }
+.gauge-value { font-size: 64px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.gauge-unit { font-size: 16px; color: var(--dim); }
+.gauge-range, .gauge-alarm { min-height: 1.3em; color: var(--dim); font-variant-numeric: tabular-nums; }
+.gauge.alarm { background: #7a1f1f; border-color: var(--bad); }
+.gauge.alarm * { color: #fff; }
+tr.alarm td { color: var(--bad); font-weight: bold; }
+.chart.alarm { border-color: var(--bad); }
+#alarm { margin: 0; padding: 10px 12px; font-size: 18px; font-weight: 600; color: #fff; background: #a32626; }
+body.driving > :is(header, nav, footer, #connection) { display: none; }
+body.driving #drive { display: flex; flex-direction: column; min-height: 100%; }
+body.driving #gauges { flex: 1; grid-auto-rows: 1fr; }
+body.driving .gauge-value { font-size: clamp(64px, 11vw, 150px); }
+body.driving #drive-help { display: none; }
+#mycar { max-width: 900px; padding: 4px 20px 24px; }
+#mycar h2 { margin: 20px 0 8px; padding-bottom: 4px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--line); }
+#mycar p { margin: 4px 0; color: var(--dim); }
+#mycar .line, dialog .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 38px; }
+#mycar .wide { flex: 1; display: flex; align-items: center; gap: 8px; }
+#mycar .wide input { flex: 1; }
+#mycar-km { width: 120px; }
+#mycar-about { color: var(--dim); }
+#mycar-status { min-height: 1.4em; }
+#mycar table { font-family: inherit; font-variant-numeric: tabular-nums; }
+#mycar .end { margin-top: 28px; }
+#mycar-history { margin: 0; padding: 0; list-style: none; }
+#mycar-history > li { display: grid; grid-template-columns: 170px 1fr auto; align-items: start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+#mycar-history .when span { display: block; color: var(--dim); }
+#mycar-history p { margin: 0 0 4px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+#mycar-history ul { margin: 0; padding-left: 18px; }
+#clear-dialog { width: min(680px, 94vw); }
+#clear-plan { flex: 1; overflow: auto; line-height: 1.5; }
+#clear-plan p { margin: 10px 0 2px; }
+#clear-plan ul { margin: 0; padding-left: 20px; }
+#clear-checks { list-style: none; padding: 0 !important; }
+#clear-file { overflow-wrap: anywhere; color: var(--dim); }
+#clear-allowed .check { display: flex; gap: 8px; margin-top: 14px; color: var(--text); }
+#clear-status { margin: 0; min-height: 1.4em; color: var(--dim); }
+dialog p { margin: 0; color: var(--dim); }
+#clear-plan p b, #clear-plan ul { color: var(--text); }
+#change-name { width: min(420px, 60vw); }
+#clear-result { color: var(--good); overflow-wrap: anywhere; }
+#clear-result.some:not(.bad) { color: var(--warn); }
+body.driving :is(.gauge-name, .gauge-unit) { font-size: 26px; }
+body.driving :is(.gauge-range, .gauge-alarm) { font-size: 18px; }

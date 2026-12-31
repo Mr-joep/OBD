@@ -65,17 +65,7 @@ async function loadRecordings() {
   $("recordings-note").textContent = note;
   $("recordings-note").hidden = !note;
   $("recording-list").hidden = !recordings.length;
-  $("recording-list").tBodies[0].replaceChildren(...recordings.map((r) => {
-    const when = `${day(r.time)}, ${clockTime(r.time).slice(0, 5)}`;
-    const tr = row([r.renamed ? `${r.name} (${when})` : when, r.raw ? "Raw traffic" : "Live values", size(r.size), ""], [2]);
-    const open = document.createElement("button");
-    open.textContent = "Open";
-    open.setAttribute("aria-label", `Open ${r.name}`);
-    open.onclick = () => openRecording(r.path);
-    tr.cells[3].append(open);
-    tr.ondblclick = () => { if (!open.disabled) open.click(); };
-    return tr;
-  }));
+  $("recording-list").tBodies[0].replaceChildren(...recordings.map((r) => recordingRow(r)));
   controls();
 }
 

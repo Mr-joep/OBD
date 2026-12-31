@@ -94,6 +94,9 @@ func (a *App) SyncAccount() error { return a.theAccount().Sync(a.background()) }
 
 // syncSoon syncs without anybody waiting for it. The event "account" follows.
 func (a *App) syncSoon() {
+	if a.theAccount().Status("", false).Email == "" {
+		return // used without an account
+	}
 	go func() {
 		text := ""
 		if err := a.SyncAccount(); err != nil && !errors.Is(err, context.Canceled) {
@@ -103,7 +106,29 @@ func (a *App) syncSoon() {
 	}()
 }
 
-// SaveCar adds the connected car to the account.
+// changed syncs after a change that worked.
+func (a *App) changed(err error) error {
+	if err == nil {
+		a.syncSoon()
+	}
+	return err
+}
+
+// CarPage tells everything about a car in the Garage.
+func (a *App) CarPage(id string) (account.Page, error) { return a.theAccount().Page(id) }
+
+func (a *App) RenameCar(id, name string) error { return a.changed(a.theAccount().RenameCar(id, name)) }
+
+func (a *App) DeleteCar(id string) error { return a.changed(a.theAccount().DeleteCar(id)) }
+
+// AddCarNote adds the mileage or a note; km is negative without a mileage.
+func (a *App) AddCarNote(id string, km int, note string) error {
+	return a.changed(a.theAccount().AddNote(id, km, note))
+}
+
+func (a *App) RemoveCarEvent(id string) error { return a.changed(a.theAccount().RemoveEvent(id)) }
+
+// SaveCar adds the connected car to the Garage.
 func (a *App) SaveCar(name string) (account.Status, error) {
 	vin, car, ok := a.connectedCar()
 	if !ok {
@@ -113,12 +138,18 @@ func (a *App) SaveCar(name string) (account.Status, error) {
 		return a.AccountStatus(), err
 	}
 	a.syncSoon()
-	return a.AccountStatus(), nil
+	s := a.AccountStatus()
+	a.mu.Lock()
+	if a.cur != nil && a.cur.rec != nil {
+		a.cur.rec.belongsTo(s.Current, car)
+	}
+	a.mu.Unlock()
+	return s, nil
 }
 
 // keepFaults adds a reading of the faults to the history of a saved car.
-func (a *App) keepFaults(vin string, r obd.FaultReport) {
-	if added, err := a.theAccount().AddFaults(vin, r); err != nil {
+func (a *App) keepFaults(vin string, r obd.FaultReport, note string) {
+	if added, err := a.theAccount().AddFaults(vin, r, note); err != nil {
 		a.emit("account", err.Error())
 	} else if added {
 		a.syncSoon()

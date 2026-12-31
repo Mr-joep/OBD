@@ -17,6 +17,7 @@ type recorder struct {
 	values *valueLog // nil when not recording
 	file   string    // what the user is told
 	paused bool
+	car    tag // which car this is, as far as known
 }
 
 // recordingName is how the time makes the name of a recording.
@@ -135,5 +136,5 @@ func (a *App) StopRecording() (string, error) {
 	if c.mon != nil {
 		err = c.mon.Save(nil)
 	}
-	return c.rec.finish(), err
+	return a.finish(c.rec), err
 }

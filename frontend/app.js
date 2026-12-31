@@ -52,7 +52,7 @@ function controls() {
   lock("set-devMode", !free, "Disconnect first.");
   for (const id of ["source", "refresh"]) $(id).disabled = !free;
   lock("open", !free, "Disconnect first.");
-  for (const b of document.querySelectorAll("#recording-list button")) b.disabled = !free;
+  for (const b of document.querySelectorAll("button.open")) b.disabled = !free;
   $("recordings-busy").hidden = !running || playingLog;
   lock("speed", running && playingLog, "Choose the speed before you open raw traffic.");
   $("can-options").hidden = elm;
@@ -65,8 +65,8 @@ function controls() {
   const noTraffic = "Locked: an ELM327 cannot show raw CAN traffic. Use an SH-C31G.";
   lock("tab-ids", !now.traffic, noTraffic);
   lock("tab-trace", !now.traffic, noTraffic);
-  lock("tab-car", !now.requests, "Locked: turn off Listen only to ask the car for data.");
-  for (const id of ["choose", "live", "faults", "identify"]) lock(id, !running || !now.requests || scanning, scanning ? "A scan is running." : "Press Connect first.");
+  for (const id of ["tab-car", "tab-diagnose", "tab-drive"]) lock(id, !now.requests, "Locked: turn off Listen only to ask the car for data.");
+  for (const id of ["choose", "live", "faults", "identify", "clear-open"]) lock(id, !running || !now.requests || scanning, scanning ? "A scan is running." : "Press Connect first.");
   scanControls();
   if (areaOf(view) === "live" && !now.traffic && (view === "ids" || view === "trace")) setView("car");
   if (areaOf(view) === "live" && !now.requests && view === "car") setView("ids");
@@ -84,9 +84,10 @@ function controls() {
   $("hint").textContent = !running && !selected()
     ? "No adapter found. Plug it in, or pair it in the Bluetooth settings of Windows, and press Refresh." + (sources.length ? " Does it have an unusual name? Then choose it under Other Bluetooth devices." : "")
     : now.requests
-      ? "The app may ask the engine for data, using a fixed read-only list. It cannot change anything in the car."
-      : "Listen only: nothing is sent. Turn it off to unlock Car data.";
+      ? "The app may ask the car for data, using a fixed read-only list. The only exception is Clear fault codes."
+      : "Listen only: nothing is sent. Turn it off to read live values and fault codes.";
   $("warning").hidden = selected()?.kind !== "slcan";
+  driveControls();
   showEmpty();
   showState();
 }
@@ -242,25 +243,27 @@ setInterval(() => {
 
 // Every screen belongs to one of the tiles on the start screen. Playing a
 // recording uses the same screens as a connected car.
+const TITLES = { diagnose: "Fault codes", drive: "Driving screen" };
 const PLACES = { live: "Live reading", recordings: "Recordings", garage: "Garage", settings: "Settings" };
 const isPlayback = () => !!replay || playingLog;
-const areaOf = (v) => ({ home: "home", recordings: "recordings", account: "garage", settings: "settings", scan: "live" })[v] ?? (isPlayback() ? "recordings" : "live");
+const areaOf = (v) => ({ home: "home", recordings: "recordings", account: "garage", mycar: "garage", settings: "settings", scan: "live", diagnose: "live", drive: "live" })[v] ?? (isPlayback() ? "recordings" : "live");
 
 function setView(v) {
   const moved = v !== view, area = areaOf(v);
   view = v;
-  if (area === "live") liveView = v;
-  for (const x of ["home", "recordings", "ids", "trace", "car", "scan", "account", "settings"]) $(x).hidden = x !== v;
-  for (const x of ["ids", "trace", "car", "scan"]) $("tab-" + x).setAttribute("aria-pressed", x === v);
+  if (area === "live" && !TITLES[v]) liveView = v;
+  if (v !== "drive") setFull(false);
+  for (const x of ["home", "recordings", "ids", "trace", "car", "diagnose", "drive", "scan", "account", "mycar", "settings"]) $(x).hidden = x !== v;
+  for (const x of ["ids", "trace", "car", "diagnose", "drive", "scan"]) $("tab-" + x).setAttribute("aria-pressed", x === v);
 
   $("go-home").hidden = v === "home";
-  $("place").textContent = PLACES[area] ?? document.title;
+  $("place").textContent = TITLES[v] ?? PLACES[area] ?? document.title;
   $("connection").hidden = area !== "live";
   $("player").hidden = area !== "recordings";
   $("player-list").hidden = v !== "recordings";
   $("player-now").hidden = v === "recordings";
   document.querySelector("nav").hidden = area !== "live" && !(area === "recordings" && playingLog && v !== "recordings");
-  $("tab-car").hidden = $("tab-scan").hidden = playingLog;
+  for (const x of ["car", "diagnose", "drive", "scan"]) $("tab-" + x).hidden = playingLog;
 
   const p = paused;
   paused = false;
@@ -275,9 +278,11 @@ function setView(v) {
 // showEmpty tells what to do when there is nothing to see yet.
 function showEmpty() {
   const table = view === "ids" || view === "trace";
-  const blank = view === "car" && !running && !replay && !lines.size && $("fault-list").hidden && $("info-list").hidden;
+  const nothing = !running && !replay, reading = nothing && !lines.size;
+  const blank = { car: reading && $("info-list").hidden, diagnose: nothing && $("fault-list").hidden, drive: reading }[view] ?? false;
   $("empty").hidden = !(table ? !trace.length : blank);
   $("car-tools").hidden = !!replay || blank;
+  $("diagnose-tools").hidden = $("drive-tools").hidden = $("drive-help").hidden = blank;
   $("empty").textContent = running
     ? "Listening, but nothing received yet. Many cars send little on the OBD port until something asks for data."
     : isPlayback() ? "This recording is empty." : "Choose your adapter at the top and press Connect.";
@@ -294,7 +299,7 @@ function showState() {
   }
   $("state-recordings").textContent = !recordings.length ? "No recordings yet" : `${recordings.length} ${recordings.length === 1 ? "recording" : "recordings"}, last one ${day(recordings[0].time)}`;
   const n = accountStatus.cars.length;
-  $("state-garage").textContent = !accountStatus.loggedIn ? "Not logged in" : n ? `${n} ${n === 1 ? "car" : "cars"}` : "No cars yet";
+  $("state-garage").textContent = n ? `${n} ${n === 1 ? "car" : "cars"}` : "No cars yet";
   $("state-settings").textContent = settings.devMode ? "Developer mode is on" : "";
 }
 
@@ -306,6 +311,8 @@ function openScreen(v) {
 }
 
 $("go-home").onclick = async () => { if (await leavePlayback()) openScreen("home"); };
+$("tile-diagnose").onclick = () => openScreen("diagnose");
+$("tab-diagnose").onclick = () => { setView("diagnose"); controls(); };
 $("tile-live").onclick = () => openScreen(liveView);
 $("tile-recordings").onclick = () => { openScreen("recordings"); loadRecordings(); };
 
@@ -357,8 +364,10 @@ function onEnded(e) {
 }
 
 function carStatus(text, bad) {
-  $("car-status").textContent = text;
-  $("car-status").classList.toggle("bad", !!bad);
+  for (const id of ["car-status", "diagnose-status", "clear-status"]) {
+    $(id).textContent = text;
+    $(id).classList.toggle("bad", !!bad);
+  }
 }
 
 function clearCar() {
@@ -375,7 +384,8 @@ function clearCar() {
     $(id).hidden = true;
     $(id).tBodies[0].replaceChildren();
   }
-  $("fault-note").hidden = true;
+  $("fault-note").hidden = $("clear-result").hidden = true;
+  showGauges();
   carStatus("");
 }
 
@@ -394,6 +404,7 @@ function stopPolling() {
   polling = 0;
   $("rate").textContent = "";
   $("live").setAttribute("aria-pressed", false);
+  driveControls();
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -464,6 +475,7 @@ function removeValue(id) {
   lines.delete(id);
   l.tr.remove();
   l.chart.el.remove();
+  showGauges();
   charts = charts.filter((c) => c !== l.chart);
   regroup = true;
   if (lines.size) return;
@@ -643,7 +655,7 @@ function showCharts() {
 
 // addLine makes the table row and the graph of one value.
 function addLine(id, v, group) {
-  const l = { v, chart: newChart(v), low: Infinity, high: -Infinity, last: 0, every: 0,
+  const l = { id, v, chart: newChart(v), low: Infinity, high: -Infinity, last: 0, every: 0,
     tr: row([v.name, "", "", "", v.unit, group, "", v.warning && `⚠ ${v.warning}`], [1, 2, 3, 5, 6]) };
   const b = document.createElement("button");
   b.textContent = "×";
@@ -653,6 +665,7 @@ function addLine(id, v, group) {
   const td = document.createElement("td");
   td.append(b);
   l.tr.append(td);
+  l.gauge = newGauge(l);
   lines.set(id, l);
   return l;
 }
@@ -666,6 +679,7 @@ function showReading(l, x, now) {
   if (l.last) l.every = l.every ? l.every * 0.9 + (now - l.last) * 0.1 : now - l.last;
   l.last = now;
   cells[6].textContent = l.every ? Math.round(l.every) : "";
+  gaugeReading(l, x, now);
 }
 
 async function poll() {
@@ -701,6 +715,8 @@ async function poll() {
   charts = all.map((l) => l.chart);
   $("charts").replaceChildren(...charts.map((c) => c.el));
   showCharts();
+  showGauges();
+  controls();
   let round = 0, pace = $("interval").value;
   while (active()) {
     const begin = performance.now();
@@ -892,20 +908,6 @@ $("live").onclick = () => (polling ? stopPolling() : poll());
 let progressFor = null; // the list that is being read
 window.runtime.EventsOn("progress", (text) => { if (progressFor) carStatus(text); });
 
-$("faults").onclick = async () => {
-  if (progressFor) return;
-  progressFor = "faults";
-  let done = "";
-  await showList("fault-list", "Reading fault codes…", async () => {
-    const r = await api().Faults();
-    const n = r.clean.length;
-    done = [n ? `No faults in ${n} control ${n === 1 ? "unit" : "units"}: ${r.clean.join(", ")}.` : "", r.note].filter(Boolean).join(" ");
-    return r.faults;
-  }, (f) => [f.unit, f.code, f.kind, f.text], "No faults found.");
-  progressFor = null;
-  $("fault-note").textContent = done;
-  $("fault-note").hidden = !done;
-};
 $("identify").onclick = async () => {
   if (progressFor) return;
   progressFor = "identify";

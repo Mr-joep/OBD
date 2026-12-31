@@ -37,6 +37,8 @@ type App struct {
 
 	scanKind    string // the adapter that was used last, under mu
 	scanBitrate int
+
+	tagMu sync.Mutex // guards the file with the cars of recordings
 }
 
 // connection is the running session. Its rights are checked here, so the
@@ -51,6 +53,7 @@ type connection struct {
 	reader  *obd.Reader      // nil when requests are locked
 	car     *obd.Car         // after Car has found it
 	rec     *recorder        // nil while playing a recording
+	clear   *clearing        // a clearing that was prepared, under mu
 }
 
 // Started describes a session that has just begun.
@@ -148,7 +151,7 @@ func (a *App) emit(name string, data any) {
 func (a *App) emitEnded(c *connection, err error) {
 	e := ended{Session: c.session}
 	if c.rec != nil {
-		e.File = c.rec.finish()
+		e.File = a.finish(c.rec)
 	}
 	if err != nil {
 		e.Error = err.Error()
@@ -212,6 +215,7 @@ func (a *App) Car() (out obd.Car, err error) {
 			a.mu.Lock()
 			c.car = &out
 			a.mu.Unlock()
+			c.rec.belongsTo(a.theAccount().Status(c.reader.VIN(), true).Current, out)
 		}
 		return err
 	})
@@ -241,7 +245,7 @@ func (a *App) ReadValues(ids []string) (out []obd.Reading, err error) {
 func (a *App) Faults() (out obd.FaultReport, err error) {
 	err = a.ask(func(c *connection) error {
 		if out, err = c.reader.Faults(a.progress); err == nil {
-			a.keepFaults(c.reader.VIN(), out)
+			a.keepFaults(c.reader.VIN(), out, "")
 		}
 		return err
 	})

@@ -17,4 +17,6 @@ Windows UI Automation from PowerShell. HTML ids are the automation ids.
 | `scan.ps1 <name>` | Scans the connected car and saves the file |
 | `account.ps1 <name>` | Goes through the introduction, logs in at a website on this PC, saves a car and sends a scan |
 
+Close the window normally afterwards. After a hard stop, the browser part of the program can keep its files locked, and the next start then fails.
+
 PowerShell sees no difference between `$t` and `$T`.

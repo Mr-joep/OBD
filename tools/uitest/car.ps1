@@ -11,5 +11,5 @@ Press-Id 'choose'; [void](Wait-Id 'picker-ok'); Press-Id 'picker-all'; Start-Sle
 Press-Id 'choose'; [void](Wait-Id 'picker-ok'); Press-Id 'picker-none'
 foreach($b in (Find-Id 'picker').FindAll($T::Descendants,(New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::CheckBox)))){ if($b.Current.Name -match '^(Engine speed|Battery charge|Boost pressure|AdBlue in|Particulate filter soot, m|Fuel rail pressure, m|Oil temperature .PSA|Coolant temperature .PSA|Turbo vane position %)'){ $b.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() } }
 Press-Id 'picker-ok'; Start-Sleep 4; "few: $(Say 'rate')"; Save-Shot "$tag-few"
-Press-Id 'faults'; [void](Wait-Id 'fault-list' 15); "FAULTS: $(Rows 'fault-list')"; "problem: '$(Say 'car-status')'"
-Press-Id 'live'; Press-Id 'start'
+Press-Id 'tab-diagnose'; Press-Id 'faults'; [void](Wait-Id 'fault-list' 15); "FAULTS: $(Rows 'fault-list')"; "problem: '$(Say 'car-status')'"
+Press-Id 'tab-car'; Press-Id 'live'; Press-Id 'start'

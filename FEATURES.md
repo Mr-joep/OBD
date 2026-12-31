@@ -15,9 +15,30 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 
 ### Start screen
 
-- Four tiles: **Live reading**, **Recordings**, **Garage** and **Settings**, each with its state. A connection stays on when you go back to the start screen
-- **Recordings** lists the files in your folder, newest first. Files from another place can be opened too
-- **Garage**: your cars, scans and account
+- Six tiles: **Live reading**, **Fault codes**, **Driving screen**, **Recordings**, **Garage** and **Settings**. A connection stays on when you go back to the start screen
+
+### Clearing fault codes
+
+Tested with simulated cars only, **not on a real car yet**.
+
+- The standard OBD2 way, for the engine and gearbox. Codes of ABS, airbag and other control units stay
+- Only when the car stands still, the engine is off and the battery has at least 12.0 V
+- First a backup in the folder `Fault backups`, with the values at the moment of the fault. No backup, no clearing
+- Reads everything again afterwards, and tells what is gone and what came back
+
+### Driving screen
+
+- Up to 8 large values, full screen
+- An alarm per value, below or above a limit, with colour and sound. It also works on the other screens while live values are read
+
+### Garage
+
+- Cars stay on this PC, without an account. With an account they are on every laptop
+- A page per car: fault history, mileage, notes and recordings
+
+### Recordings
+
+- List with car, length and size, newest first. Rename, choose the car, or move to the recycle bin
 
 ### Adapters
 
@@ -96,7 +117,7 @@ Not needed: everything else works without one and without internet. Tested with 
 
 ### Safety
 
-- Requests only from a fixed read-only list
+- Requests only from a fixed read-only list, except clearing fault codes, which has its own checks
 - Locks per adapter, enforced in the program
 
 ## Working on
