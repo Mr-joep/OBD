@@ -15,6 +15,7 @@ function Find-Id($id){ $root.FindFirst($T::Descendants,(New-Object Windows.Autom
 function Wait-Id($id,$sec=15){ $e=(Get-Date).AddSeconds($sec); while((Get-Date) -lt $e){ $x=Find-Id $id; if($x){return $x}; Start-Sleep -Milliseconds 150 }; "TIMEOUT waiting for $id" | Out-Host }
 function Press-Id($id){ $x=Wait-Id $id; if(-not $x){return}; if(-not $x.Current.IsEnabled){"DISABLED: $id"|Out-Host;return}
   $p=$null; if($x.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$p)){$p.Invoke()} elseif($x.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$p)){$p.Toggle()} else {"no way to press $id"|Out-Host}; Start-Sleep -Milliseconds 300 }
+function Go-To($tile){ if(-not (Find-Id $tile)){ Press-Id 'go-home' }; Press-Id $tile }
 function Read-Id($id){ $x=Find-Id $id; if(-not $x){return "($id not visible)"}; $c=New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::Text)
   if($x.Current.ControlType.ProgrammaticName -match 'Table|DataGrid'){ $c=New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::DataItem) }
   ($x.FindAll($T::Descendants,$c) | ForEach-Object {$_.Current.Name}) -join ' | ' }

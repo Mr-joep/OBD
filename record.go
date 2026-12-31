@@ -19,6 +19,9 @@ type recorder struct {
 	paused bool
 }
 
+// recordingName is how the time makes the name of a recording.
+const recordingName = "2006-01-02 15.04.05.000"
+
 var errNotRecording = errors.New("there is no recording")
 
 // write saves readings that were measured at the same moment.
@@ -81,7 +84,7 @@ func (a *App) StartRecording() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := time.Now().Format("2006-01-02 15.04.05.000")
+	name := time.Now().Format(recordingName)
 	v := &valueLog{path: filepath.Join(dir, name+".csv")}
 	file := v.path
 	if c.mon == nil {

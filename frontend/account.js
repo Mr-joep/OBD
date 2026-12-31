@@ -41,6 +41,7 @@ function showAccount(s) {
   $("account-car-text").textContent = text;
   $("car-saved").hidden = !mine;
   $("car-saved").textContent = mine ? `Your car: ${mine.name}` : "";
+  showState();
 }
 
 function listItem(title, about, url) {
@@ -194,7 +195,7 @@ async function saveCar(name) {
   }
 }
 $("save-car").onclick = () => saveCar($("account-car-name").value);
-$("tab-account").onclick = async () => { accountNote(""); setView("account"); await accountRefresh(); loadScans(); };
+$("tile-garage").onclick = async () => { accountNote(""); openScreen("account"); await accountRefresh(); loadScans(); };
 
 async function accountStart() {
   await accountRefresh();
@@ -276,7 +277,7 @@ $("welcome-connect").onclick = async () => {
   $("welcome-connect").disabled = running;
 };
 $("welcome-save-car").onclick = async () => {
-  if (await saveCar($("welcome-car-name").value)) $("welcome-car").textContent = "Saved. You find this car on the tab Account.";
+  if (await saveCar($("welcome-car-name").value)) $("welcome-car").textContent = "Saved. You find this car in the Garage.";
   else { $("welcome-car").textContent = $("account-note").textContent; $("welcome-car").classList.add("bad"); }
 };
 $("welcome-bluetooth").onclick = () => api().OpenBluetooth().catch((err) => status(String(err), true));

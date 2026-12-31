@@ -49,7 +49,7 @@ Use an OBD2 male plug with open wires. No other electronics are needed.
 
 ## Using the app
 
-1. Start `CANMonitor.exe`, press **Refresh** and choose the source.
+1. Start `CANMonitor.exe`, choose **Live reading**, press **Refresh** and choose the source.
 2. For a CAN adapter, keep the bit rate at 500 kbit/s unless you know it is different.
 3. Leave **Listen only** on to send nothing. Turn it off to unlock **Car data**.
 4. Press **Connect**.
@@ -74,7 +74,7 @@ Files are saved in `Documents\CAN Monitor`:
 - `.log`: raw CAN traffic in candump format, which SavvyCAN and can-utils also use
 - `.csv`: live values, for Excel
 
-**Play recording…** shows a `.log` or `.csv` file on screen only. Nothing is sent to the car.
+**Recordings** on the start screen lists your files and shows them on screen only. Nothing is sent to the car.
 
 Recordings can contain the VIN. Check them before sharing.
 

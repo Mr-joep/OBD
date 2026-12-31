@@ -7,8 +7,16 @@
 </head>
 <body>
 <header>
+  <button id="go-home" hidden>‹ Home</button>
+  <h1 id="place" tabindex="-1">CAN Monitor</h1>
+  <span class="gap"></span>
+  <span id="connection-state" role="status"></span>
+</header>
+<div id="connection" hidden>
+<div class="tools">
   <label>Source <select id="source"></select></label>
   <button id="refresh">Refresh</button>
+  <span id="can-options">
   <label>Bit rate
     <select id="bitrate">
       <option value="500000" selected>500 kbit/s</option>
@@ -19,6 +27,7 @@
     </select>
   </label>
   <label><input type="checkbox" id="listen" checked> Listen only</label>
+  </span>
   <button id="start" class="primary">Connect</button>
   <span id="recording">
     <button id="rec-start"><span class="dot" aria-hidden="true"></span>Start recording</button>
@@ -26,25 +35,26 @@
     <button id="rec-stop">Stop recording</button>
     <span id="rec-time" role="timer" aria-label="Recording time"></span>
   </span>
+</div>
+<p id="hint" hidden></p>
+<p id="warning" hidden>slcan adapters may acknowledge messages even with Listen only on. Make sure the bit rate is right: a wrong one can disturb the car.</p>
+</div>
+<div id="player" class="tools" hidden>
+  <span id="player-list"><button id="open">Choose another file…</button> <button id="folder">Open folder</button></span>
+  <span id="player-now"><button id="timeline-close">‹ All recordings</button> <span id="player-name"></span></span>
   <span class="gap"></span>
-  <button id="open">Play recording…</button>
   <label>Speed
     <select id="speed">
       <option value="1">1×</option><option value="2">2×</option>
       <option value="10">10×</option><option value="100">100×</option>
     </select>
   </label>
-  <button id="folder">Open folder</button>
-</header>
-<p id="hint" hidden></p>
-<p id="warning" hidden>slcan adapters may acknowledge messages even with Listen only on. Make sure the bit rate is right: a wrong one can disturb the car.</p>
-<nav>
-  <button id="tab-ids" aria-pressed="true">By ID</button>
-  <button id="tab-trace" aria-pressed="false">Trace</button>
+</div>
+<nav hidden>
   <button id="tab-car" aria-pressed="false">Car data</button>
   <button id="tab-scan" aria-pressed="false">Scan car</button>
-  <button id="tab-account" aria-pressed="false">Account</button>
-  <button id="tab-settings" aria-pressed="false">Settings</button>
+  <button id="tab-ids" aria-pressed="false">Traffic by ID</button>
+  <button id="tab-trace" aria-pressed="false">Traffic list</button>
   <span id="traffic-tools">
   <label>Filter IDs <input id="filter" placeholder="e.g. 7E, 1A0" spellcheck="false"></label>
   <button id="pause" aria-pressed="false">Pause view</button>
@@ -52,7 +62,38 @@
   </span>
 </nav>
 <main>
-  <table id="ids">
+  <section id="home">
+    <button class="tile" id="tile-live">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 14l4-5"/><circle cx="12" cy="14" r="1.5"/></svg>
+      <span class="tile-title">Live reading</span>
+      <span class="tile-about">Connect to a car: live values, graphs, fault codes and scan</span>
+      <span class="tile-state" id="state-live"></span>
+    </button>
+    <button class="tile" id="tile-recordings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M10.5 9v6l4.5-3z"/></svg>
+      <span class="tile-title">Recordings</span>
+      <span class="tile-about">Look back at an earlier drive</span>
+      <span class="tile-state" id="state-recordings"></span>
+    </button>
+    <button class="tile" id="tile-garage">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V9l9-5 9 5v11"/><path d="M7 20v-4l1.5-3.5h7L17 16v4"/><path d="M7 16h10"/></svg>
+      <span class="tile-title">Garage</span>
+      <span class="tile-about">Your cars with their history, your scans and your account</span>
+      <span class="tile-state" id="state-garage"></span>
+    </button>
+    <button class="tile" id="tile-settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+      <span class="tile-title">Settings</span>
+      <span class="tile-about">Start-up, device, recordings and display</span>
+      <span class="tile-state" id="state-settings"></span>
+    </button>
+  </section>
+  <section id="recordings" hidden>
+    <div id="recordings-busy" class="line" hidden><span>You are connected to a car. Disconnect to open a recording.</span> <button id="recordings-disconnect">Disconnect</button></div>
+    <p id="recordings-note" role="status"></p>
+    <table id="recording-list"><thead><tr><th>Recorded</th><th>Contents</th><th class="num">Size</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+  <table id="ids" hidden>
     <thead><tr><th>ID</th><th class="num">Count</th><th class="num">Every (ms)</th><th class="num">Len</th><th>Data</th><th>ASCII</th></tr></thead>
     <tbody></tbody>
   </table>
@@ -64,7 +105,7 @@
     <p id="car-info" role="status" hidden></p>
     <p id="car-saved" hidden></p>
     <p id="car-note" hidden></p>
-    <p>
+    <p id="car-tools">
       <button id="choose">Choose values…</button>
       <button id="live" aria-pressed="false">Read live values</button>
       <button id="faults">Read fault codes</button>
@@ -161,11 +202,6 @@
       <p class="login-code"></p>
       <div class="line"><button class="login-again">Open the page again</button> <button class="login-cancel">Cancel</button></div>
     </div>
-    <div id="account-in" hidden>
-      <h2>Account</h2>
-      <div class="line"><span id="account-email"></span> <button id="logout">Log out</button></div>
-      <div class="line"><button id="sync">Sync now</button> <span id="sync-state"></span></div>
-    </div>
     <p id="account-note" role="status"></p>
     <div id="account-car" hidden>
       <h2>Connected car</h2>
@@ -178,8 +214,13 @@
       <ul id="car-list"></ul>
       <p>You can change the name of a car or delete it on the website.</p>
       <h2>My scans</h2>
-      <p id="no-scans">You have not sent a scan yet. Make one on the tab Scan car.</p>
+      <p id="no-scans">You have not sent a scan yet. Make one under Live reading, on the tab Scan car.</p>
       <ul id="scan-list"></ul>
+    </div>
+    <div id="account-in" hidden>
+      <h2>Account</h2>
+      <div class="line"><span id="account-email"></span> <button id="logout">Log out</button></div>
+      <div class="line"><button id="sync">Sync now</button> <span id="sync-state"></span></div>
     </div>
   </section>
   <section id="settings" hidden>
@@ -216,7 +257,7 @@
     <p id="settings-note" role="status"></p>
     <p>Changes are saved right away. Bit rate, sample time and your chosen values are remembered from the last time. Listen only always starts on for a CAN adapter.</p>
   </section>
-  <p id="empty">Choose a source and press Connect.</p>
+  <p id="empty" hidden></p>
 </main>
 <section id="timeline" aria-label="Timeline" hidden>
   <div class="bar">
@@ -227,7 +268,6 @@
     <button id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
     <button id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
     <button id="zoom-all">Show all</button>
-    <button id="timeline-close">Close recording</button>
   </div>
   <div id="strip" tabindex="0" role="slider" aria-label="Position in the recording" aria-valuemin="0">
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path></path></svg>
@@ -291,9 +331,9 @@
   </div>
   <div data-step="Ready" hidden>
     <ul>
-      <li><b>Car data</b>: live values, graphs and fault codes. Start with “Choose values…”.</li>
-      <li><b>Scan car</b>: makes a file that helps us to support your car better.</li>
-      <li><b>Account</b>: your cars and scans.</li>
+      <li><b>Live reading</b>: live values, graphs and fault codes. Start with “Choose values…”. The tab Scan car makes a file that helps us to support your car better.</li>
+      <li><b>Recordings</b>: look back at an earlier drive.</li>
+      <li><b>Garage</b>: your cars and scans.</li>
     </ul>
     <p>Let a passenger look at the screen while you drive.</p>
   </div>

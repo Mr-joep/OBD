@@ -13,6 +13,12 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 | Fault codes | Locked | Yes | Yes |
 | ECU info | Locked | Yes | Yes |
 
+### Start screen
+
+- Four tiles: **Live reading**, **Recordings**, **Garage** and **Settings**, each with its state. A connection stays on when you go back to the start screen
+- **Recordings** lists the files in your folder, newest first. Files from another place can be opened too
+- **Garage**: your cars, scans and account
+
 ### Adapters
 
 - CAN adapters with `candleLight` firmware, such as the SH-C31G

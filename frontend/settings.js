@@ -121,7 +121,7 @@ function disarmReset() {
 }
 
 $("welcome-again").onclick = () => showWelcome();
-$("tab-settings").onclick = () => { settingsNote(""); showSettings(); setView("settings"); };
+$("tile-settings").onclick = () => { settingsNote(""); showSettings(); openScreen("settings"); };
 
 // ---- Connecting ----
 
@@ -210,6 +210,7 @@ setInterval(() => { if (running && settings.awake) api().StayAwake(); }, 30000);
   applySettings();
   api().About().then((a) => {
     document.title = a.name;
+    if (view === "home") $("place").textContent = a.name;
     $("version").textContent = `${a.name} ${a.version}, built from ${a.build}`;
   });
   await refresh();
@@ -218,11 +219,13 @@ setInterval(() => { if (running && settings.awake) api().StayAwake(); }, 30000);
     sourceChanged();
   }
   await useFolder(settings.folder);
+  loadRecordings();
   accountStart();
   if (!recall("welcomed", false)) return showWelcome();
   if (!settings.autoConnect) return;
   if (settings.device !== "last" && $("source").value !== settings.device)
     return status(`${settings.deviceName || "The chosen device"} was not found, so the app did not connect.`, true);
+  openScreen("car");
   const error = await connect();
   if (error) connectAgain(`${error}.`, false, false);
   else afterConnect();

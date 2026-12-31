@@ -11,7 +11,8 @@ let session = 0;
 let lastEnded = 0;
 let busy = false;
 let paused = false;
-let view = "ids";
+let view = "home";
+let liveView = "car"; // the last one under Live reading
 let rec = null; // the recording: { file, paused, ms, since }
 let recBusy = false;
 let playingLog = false;
@@ -49,20 +50,26 @@ function controls() {
   $("start").classList.toggle("running", running || !!retry);
   $("start").disabled = !retry && (busy || (!running && !selected()));
   lock("set-devMode", !free, "Disconnect first.");
-  for (const id of ["source", "refresh", "open", "speed"]) $(id).disabled = !free;
+  for (const id of ["source", "refresh"]) $(id).disabled = !free;
+  lock("open", !free, "Disconnect first.");
+  for (const b of document.querySelectorAll("#recording-list button")) b.disabled = !free;
+  $("recordings-busy").hidden = !running || playingLog;
+  lock("speed", running && playingLog, "Choose the speed before you open raw traffic.");
+  $("can-options").hidden = elm;
   $("bitrate").disabled = $("listen").disabled = !free || elm;
   if (elm && free) $("listen").checked = false;
 
   const now = running ? { ...rights } : expectedRights();
   if (replay) now.requests = true; // keep the recording on screen
+  if (playingLog) Object.assign(now, { traffic: true, requests: false });
   const noTraffic = "Locked: an ELM327 cannot show raw CAN traffic. Use an SH-C31G.";
   lock("tab-ids", !now.traffic, noTraffic);
   lock("tab-trace", !now.traffic, noTraffic);
   lock("tab-car", !now.requests, "Locked: turn off Listen only to ask the car for data.");
   for (const id of ["choose", "live", "faults", "identify"]) lock(id, !running || !now.requests || scanning, scanning ? "A scan is running." : "Press Connect first.");
   scanControls();
-  if (!now.traffic && (view === "ids" || view === "trace")) setView("car");
-  if (!now.requests && view === "car") setView("ids");
+  if (areaOf(view) === "live" && !now.traffic && (view === "ids" || view === "trace")) setView("car");
+  if (areaOf(view) === "live" && !now.requests && view === "car") setView("ids");
 
   const can = running && !recBusy && !playingLog;
   lock("rec-start", !can || !!rec, rec ? "Already recording." : "Press Connect first.");
@@ -73,15 +80,15 @@ function controls() {
   $("recording").classList.toggle("on", !!rec && !rec.paused);
   showRecTime();
 
-  $("hint").hidden = running && !rights.requests;
+  $("hint").hidden = elm || (running && !rights.requests);
   $("hint").textContent = !running && !selected()
     ? "No adapter found. Plug it in, or pair it in the Bluetooth settings of Windows, and press Refresh." + (sources.length ? " Does it have an unusual name? Then choose it under Other Bluetooth devices." : "")
-    : elm
-    ? "ELM327: live values, fault codes and ECU info. Raw traffic is locked; that needs an SH-C31G."
     : now.requests
       ? "The app may ask the engine for data, using a fixed read-only list. It cannot change anything in the car."
       : "Listen only: nothing is sent. Turn it off to unlock Car data.";
   $("warning").hidden = selected()?.kind !== "slcan";
+  showEmpty();
+  showState();
 }
 
 const recorded = () => rec.ms + (rec.paused ? 0 : performance.now() - rec.since);
@@ -228,29 +235,79 @@ function drawTrace() {
 setInterval(() => {
   if (!dirty || paused) return;
   dirty = false;
-  $("empty").hidden = trace.length > 0 || (view !== "ids" && view !== "trace");
-  $("empty").textContent = running
-    ? "Listening, but nothing received yet. Many cars send little on the OBD port until something asks for data."
-    : "Choose a source and press Connect.";
+  showEmpty();
   if (view === "ids") dirty = drawIds();
   else if (view === "trace") drawTrace();
 }, 100);
 
+// Every screen belongs to one of the tiles on the start screen. Playing a
+// recording uses the same screens as a connected car.
+const PLACES = { live: "Live reading", recordings: "Recordings", garage: "Garage", settings: "Settings" };
+const isPlayback = () => !!replay || playingLog;
+const areaOf = (v) => ({ home: "home", recordings: "recordings", account: "garage", settings: "settings", scan: "live" })[v] ?? (isPlayback() ? "recordings" : "live");
+
 function setView(v) {
+  const moved = v !== view, area = areaOf(v);
   view = v;
-  for (const x of ["ids", "trace", "car", "scan", "account", "settings"]) {
-    $(x).hidden = x !== v;
-    $("tab-" + x).setAttribute("aria-pressed", x === v);
-  }
+  if (area === "live") liveView = v;
+  for (const x of ["home", "recordings", "ids", "trace", "car", "scan", "account", "settings"]) $(x).hidden = x !== v;
+  for (const x of ["ids", "trace", "car", "scan"]) $("tab-" + x).setAttribute("aria-pressed", x === v);
+
+  $("go-home").hidden = v === "home";
+  $("place").textContent = PLACES[area] ?? document.title;
+  $("connection").hidden = area !== "live";
+  $("player").hidden = area !== "recordings";
+  $("player-list").hidden = v !== "recordings";
+  $("player-now").hidden = v === "recordings";
+  document.querySelector("nav").hidden = area !== "live" && !(area === "recordings" && playingLog && v !== "recordings");
+  $("tab-car").hidden = $("tab-scan").hidden = playingLog;
+
   const p = paused;
   paused = false;
   if (v === "ids") drawIds();
   else if (v === "trace") drawTrace();
   paused = p;
-  const table = v === "ids" || v === "trace";
-  $("traffic-tools").hidden = !table;
-  $("empty").hidden = !table || trace.length > 0;
+  $("traffic-tools").hidden = v !== "ids" && v !== "trace";
+  showEmpty();
+  if (moved && v === "home") loadRecordings();
 }
+
+// showEmpty tells what to do when there is nothing to see yet.
+function showEmpty() {
+  const table = view === "ids" || view === "trace";
+  const blank = view === "car" && !running && !replay && !lines.size && $("fault-list").hidden && $("info-list").hidden;
+  $("empty").hidden = !(table ? !trace.length : blank);
+  $("car-tools").hidden = !!replay || blank;
+  $("empty").textContent = running
+    ? "Listening, but nothing received yet. Many cars send little on the OBD port until something asks for data."
+    : isPlayback() ? "This recording is empty." : "Choose your adapter at the top and press Connect.";
+}
+
+// showState fills the lines on the tiles and at the top right.
+function showState() {
+  const live = running && !playingLog;
+  const name = [car?.maker, car?.model].filter(Boolean).join(" ") || (selected() ? shownName(selected()).split(" (")[0] : "");
+  const text = retry ? "Connecting again…" : live ? `Connected: ${name}${rec ? (rec.paused ? " · recording paused" : " · recording") : ""}` : "Not connected";
+  for (const id of ["connection-state", "state-live"]) {
+    $(id).textContent = text;
+    $(id).classList.toggle("on", live);
+  }
+  $("state-recordings").textContent = !recordings.length ? "No recordings yet" : `${recordings.length} ${recordings.length === 1 ? "recording" : "recordings"}, last one ${day(recordings[0].time)}`;
+  const n = accountStatus.cars.length;
+  $("state-garage").textContent = !accountStatus.loggedIn ? "Not logged in" : n ? `${n} ${n === 1 ? "car" : "cars"}` : "No cars yet";
+  $("state-settings").textContent = settings.devMode ? "Developer mode is on" : "";
+}
+
+// openScreen shows a screen from a button and moves the keyboard along.
+function openScreen(v) {
+  setView(v);
+  controls();
+  $("place").focus();
+}
+
+$("go-home").onclick = async () => { if (await leavePlayback()) openScreen("home"); };
+$("tile-live").onclick = () => openScreen(liveView);
+$("tile-recordings").onclick = () => { openScreen("recordings"); loadRecordings(); };
 
 // begin starts a session. It returns an error text, or "" if it runs.
 async function begin(call, text, log = false) {
@@ -370,6 +427,7 @@ async function detect() {
   $("car-info").textContent = [name, found.year || "", found.engine && `engine ${found.engine}`, found.ecu && `ECU ${found.ecu}`,
     found.software && `software ${found.software}`, `${offered.length} live values`, found.units?.length > 1 && `${found.units.length} control units`, found.grouping ? "" : "no grouping"].filter(Boolean).join(" · ");
   $("car-info").hidden = false;
+  showState();
   $("car-note").hidden = !found.note;
   $("car-note").textContent = found.note;
   await carFound();
@@ -779,8 +837,7 @@ $("open").onclick = async () => {
   choosing = true;
   try {
     const path = await api().ChooseRecording();
-    if (path.toLowerCase().endsWith(".csv")) openValues(path);
-    else if (path) begin(() => api().Play(path, Number($("speed").value)), `Playing ${path} on screen only.`, true);
+    if (path) openRecording(path);
   } catch (err) {
     status(String(err), true);
   } finally {

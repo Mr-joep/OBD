@@ -7,7 +7,7 @@ param($tag='account')
 $V=[Windows.Automation.ValuePattern]::Pattern
 function Text-In($id){ $x=Find-Id $id; if($x){ (@($x.FindAll($T::Descendants,[Windows.Automation.Condition]::TrueCondition)|ForEach-Object{$_.Current.Name}|Where-Object{$_})|Select-Object -Unique) -join ' | ' } }
 function Wait-Text($id,$like,$sec=20){ $e=(Get-Date).AddSeconds($sec); while((Get-Date) -lt $e){ $x=Text-In $id; if($x -match $like){ return $x }; Start-Sleep -Milliseconds 250 }; "TIMEOUT: no '$like' in $id, but: $(Text-In $id)" }
-if(-not (Find-Id 'welcome-next')){ Press-Id 'tab-settings'; Press-Id 'welcome-again' }
+if(-not (Find-Id 'welcome-next')){ Go-To 'tile-settings'; Press-Id 'welcome-again' }
 "1: $(Text-In 'welcome')"; Save-Shot "$tag-1"
 Press-Id 'welcome-next'; Start-Sleep -Milliseconds 400
 $r=(Find-Id 'welcome-sources').FindAll($T::Descendants,(New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::RadioButton)))|Where-Object{$_.Current.Name -like '*engine idling*'}
@@ -25,4 +25,4 @@ Press-Id 'tab-scan'; (Wait-Id 'scan-parked').GetCurrentPattern([Windows.Automati
 (Find-Id 'scan-quick').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Press-Id 'scan-idle'; Start-Sleep -Milliseconds 800
 $e=(Get-Date).AddSeconds(30); while((Get-Date) -lt $e){ $x=Find-Id 'scan-send'; if($x -and $x.Current.IsEnabled){break}; Start-Sleep -Milliseconds 300 }
 Press-Id 'scan-send'; Start-Sleep 1; "send button: $((Find-Id 'scan-send').Current.Name)"; Press-Id 'scan-send'; "scan: $(Wait-Text 'scan-saved' 'Sent' 15)"; Save-Shot "$tag-6"
-Press-Id 'tab-account'; Start-Sleep 2; "account: $(Text-In 'account')"; Save-Shot "$tag-7"
+Go-To 'tile-garage'; Start-Sleep 2; "account: $(Text-In 'account')"; Save-Shot "$tag-7"

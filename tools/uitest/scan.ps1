@@ -5,6 +5,7 @@ param($tag='scan',$button='scan-off',$level='scan-normal',[switch]$pause,[switch
 function Say($id){ $x=Find-Id $id; if($x){ (@($x.FindAll($T::Children,[Windows.Automation.Condition]::TrueCondition)|ForEach-Object{$_.Current.Name})|Select-Object -Unique) -join '' } }
 function Fill($id,$v){ (Wait-Id $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($v) }
 function Wait-Done($sec){ $end=(Get-Date).AddSeconds($sec); while((Get-Date) -lt $end){ $p=Find-Id 'scan-pause'; if(-not $p -or -not $p.Current.IsEnabled){ return $true }; Start-Sleep -Milliseconds 250 }; "still running after $sec s: $(Say 'scan-status')"|Out-Host; return $false }
+if(-not (Find-Id 'start')){ Go-To 'tile-live' }
 $conn=Find-Id 'start'; if($conn.Current.Name -eq 'Connect'){ Press-Id 'start'; Start-Sleep -Milliseconds 1500 }
 Press-Id 'tab-scan'; [void](Wait-Id 'scan-parked')
 $box=(Find-Id 'scan-parked').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)

@@ -47,6 +47,69 @@ function pointsIn(data, from, to, columns = 500) {
   return out;
 }
 
+// ---- The list of recordings ----
+
+let recordings = []; // newest first
+const day = (ms) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const size = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} kB` : `${(n / 1048576).toFixed(1)} MB`);
+
+async function loadRecordings() {
+  let note = "";
+  try {
+    recordings = (await api().Recordings()) ?? [];
+    if (!recordings.length) note = "No recordings yet. Connect to a car under Live reading and press Start recording.";
+  } catch (err) {
+    recordings = [];
+    note = String(err);
+  }
+  $("recordings-note").textContent = note;
+  $("recordings-note").hidden = !note;
+  $("recording-list").hidden = !recordings.length;
+  $("recording-list").tBodies[0].replaceChildren(...recordings.map((r) => {
+    const when = `${day(r.time)}, ${clockTime(r.time).slice(0, 5)}`;
+    const tr = row([r.renamed ? `${r.name} (${when})` : when, r.raw ? "Raw traffic" : "Live values", size(r.size), ""], [2]);
+    const open = document.createElement("button");
+    open.textContent = "Open";
+    open.setAttribute("aria-label", `Open ${r.name}`);
+    open.onclick = () => openRecording(r.path);
+    tr.cells[3].append(open);
+    tr.ondblclick = () => { if (!open.disabled) open.click(); };
+    return tr;
+  }));
+  controls();
+}
+
+async function openRecording(path) {
+  $("player-name").textContent = path.split(/[\\/]/).at(-1);
+  if (path.toLowerCase().endsWith(".csv")) return openValues(path);
+  const error = await begin(() => api().Play(path, Number($("speed").value)), `Playing ${path} on screen only.`, true);
+  if (error) playingLog = false;
+  else setView("ids");
+  controls();
+}
+
+// leavePlayback closes an open recording. It returns false if that cannot be
+// done now.
+async function leavePlayback() {
+  if (!isPlayback()) return true;
+  if (busy) return false;
+  if (playingLog && running) {
+    await api().Stop();
+    for (let i = 0; i < 80 && running; i++) await sleep(25); // the last messages still come in
+  }
+  closeReplay();
+  playingLog = false;
+  clearData();
+  clearCar();
+  status("Ready");
+  controls();
+  return true;
+}
+
+$("recordings-disconnect").onclick = () => api().Stop();
+
+// ---- Playing live values ----
+
 async function openValues(path) {
   if (busy) return;
   busy = true;
@@ -296,10 +359,9 @@ function replayMouse(c) {
   $("zoom-out").onclick = () => zoom(2);
   $("zoom-all").onclick = () => showBlockAt(replay.start, replay.end);
   $("timeline-value").onchange = drawOverview;
-  $("timeline-close").onclick = () => {
-    closeReplay();
-    clearCar();
-    status("Ready");
-    controls();
+  $("timeline-close").onclick = async () => {
+    if (!(await leavePlayback())) return;
+    openScreen("recordings");
+    loadRecordings();
   };
 }

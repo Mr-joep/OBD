@@ -196,7 +196,7 @@ for (const e of ["input", "change"]) $("scan").addEventListener(e, disarmSend);
 $("scan-send").onclick = () => scanFile(async () => {
   $("scan-saved").classList.remove("bad");
   if (!accountStatus.loggedIn) {
-    $("scan-saved").textContent = "Log in first, on the tab Account. You can also save the scan and send the file on the website.";
+    $("scan-saved").textContent = "Log in first, in the Garage. You can also save the scan and send the file on the website.";
     return;
   }
   if (!sendArmed) {
@@ -212,7 +212,7 @@ $("scan-send").onclick = () => scanFile(async () => {
   $("scan-saved").textContent = "Sending…";
   try {
     await api().SendScan(scanDetails());
-    $("scan-saved").textContent = "Sent. Thank you! You can follow it on the tab Account.";
+    $("scan-saved").textContent = "Sent. Thank you! You can follow it in the Garage.";
     loadScans();
   } finally {
     scanControls();

@@ -3,6 +3,7 @@ param($tag,$secs=6)
 . "$PSScriptRoot\ui.ps1"
 function Say($id){ $x=Find-Id $id; if($x){ (@($x.FindAll($T::Children,[Windows.Automation.Condition]::TrueCondition)|ForEach-Object{$_.Current.Name})|Select-Object -Unique) -join '' } }
 function Rows($id,$n){ $c=@((Find-Id $id).FindAll($T::Descendants,(New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::DataItem)))|ForEach-Object{$_.Current.Name}|Where-Object{$_ -ne ''}); $c -join ' | ' }
+if(-not (Find-Id 'start')){ Go-To 'tile-live' }
 $sw=[Diagnostics.Stopwatch]::StartNew(); Press-Id 'start'; if(-not (Wait-Id 'car-info' 45)){ "failed: $(Say 'status') / $(Say 'car-status')"; Save-Shot "$tag-fail"; Press-Id 'start'; exit 1 }
 "after $($sw.ElapsedMilliseconds) ms: $(Say 'car-info')"; "note: $(Say 'car-note')"
 Press-Id 'choose'; [void](Wait-Id 'picker-ok'); Press-Id 'picker-all'; Start-Sleep -Milliseconds 300; "all: $(Say 'picker-count')"; Press-Id 'picker-ok'; Start-Sleep $secs

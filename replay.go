@@ -1,11 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +20,48 @@ type series struct {
 	Unit   string    `json:"unit"`
 	Times  []int64   `json:"t"` // ms
 	Values []float64 `json:"v"`
+}
+
+// Recording is a file in the folder for recordings.
+type Recording struct {
+	Path    string `json:"path"`
+	Name    string `json:"name"`
+	Renamed bool   `json:"renamed"` // the name does not tell the time
+	Raw     bool   `json:"raw"`     // raw traffic instead of live values
+	Size    int64  `json:"size"`
+	Time    int64  `json:"time"` // when it began, in ms
+}
+
+// Recordings lists the recordings, the newest first.
+func (a *App) Recordings() ([]Recording, error) {
+	dir, err := a.recordingsDir()
+	if err != nil {
+		return nil, err
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := []Recording{}
+	for _, f := range files {
+		ext := strings.ToLower(filepath.Ext(f.Name()))
+		if f.IsDir() || (ext != ".csv" && ext != ".log") {
+			continue
+		}
+		info, err := f.Info()
+		if err != nil {
+			continue // removed in the meantime
+		}
+		r := Recording{Path: filepath.Join(dir, f.Name()), Name: f.Name(), Raw: ext == ".log", Size: info.Size(), Time: info.ModTime().UnixMilli()}
+		if t, err := time.ParseInLocation(recordingName, f.Name()[:len(f.Name())-len(ext)], time.Local); err == nil {
+			r.Time = t.UnixMilli()
+		} else {
+			r.Renamed = true
+		}
+		out = append(out, r)
+	}
+	slices.SortStableFunc(out, func(a, b Recording) int { return cmp.Compare(b.Time, a.Time) })
+	return out, nil
 }
 
 // OpenValues reads a recording of live values. The window does the rest.
