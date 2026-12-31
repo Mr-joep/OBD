@@ -34,6 +34,8 @@ func (u Unit) broadcast() Unit {
 	return u
 }
 
+func (u Unit) isBroadcast() bool { return u.Request == everyone[u.Extended] }
+
 // flow is the address for flow control. That never goes to everyone.
 func (u Unit) flow() uint32 {
 	if v, ok := unitOf(u.Reply, u.Extended); ok && u.Request == everyone[u.Extended] {

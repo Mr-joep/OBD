@@ -9,6 +9,8 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"golang.org/x/sys/windows"
+
+	"canmon/internal/about"
 )
 
 // recordingsDir returns the folder for recordings: the chosen one, or the
@@ -24,7 +26,7 @@ func (a *App) recordingsDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir = filepath.Join(docs, "CAN Monitor")
+	dir = filepath.Join(docs, about.Name)
 	return dir, os.MkdirAll(dir, 0o755)
 }
 
@@ -66,8 +68,20 @@ func (a *App) StayAwake() {
 	setThreadExecutionState.Call(systemRequired | displayRequired)
 }
 
-// Version tells from which source code the program was built.
-func (a *App) Version() string {
+// About is the name of the program and where it comes from.
+type About struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Website string `json:"website"`
+	Build   string `json:"build"`
+}
+
+func (a *App) About() About {
+	return About{about.Name, about.Version, about.Website, build()}
+}
+
+// build tells from which source code the program was built.
+func build() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return "unknown"

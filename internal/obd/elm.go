@@ -29,12 +29,29 @@ type ELM struct {
 	flow     uint32 // where flow control goes; 0: the ELM327 decides
 	legacy   bool   // an older protocol than CAN
 	searched time.Time
+
+	protocol byte         // the number of the CAN protocol, or of an older one
+	lines    int          // in the last reply
+	refusal  map[Unit]int // how many lines a control unit needs to refuse
+	log      []string     // the first lines with the adapter
+}
+
+// maxLog is how many lines of the talk with the adapter are kept.
+const maxLog = 200
+
+func (e *ELM) note(direction, line string) {
+	if len(e.log) < maxLog {
+		e.log = append(e.log, direction+" "+line)
+	}
 }
 
 // maxSilent is after how many timeouts in a row the adapter counts as gone.
 const maxSilent = 3
 
-var errTimeout = errors.New("the ELM327 does not react")
+var (
+	errTimeout = errors.New("the ELM327 does not react")
+	errMissing = errors.New("part of the reply is missing")
+)
 
 // NewELM sets up an ELM327. Which protocol the car uses is found out at the
 // first request. The port must return from Read regularly, with no data if there
@@ -90,7 +107,7 @@ func (e *ELM) command(cmd string, timeout time.Duration) ([]string, error) {
 		if _, err := e.port.Write([]byte(" ")); err != nil {
 			return nil, e.lost(err)
 		}
-		for quiet := time.Now(); time.Since(quiet) < 300*time.Millisecond; {
+		for quiet := time.Now(); time.Since(quiet) < waits.Quiet; {
 			b, err := e.read()
 			if err != nil {
 				return nil, err
@@ -101,6 +118,7 @@ func (e *ELM) command(cmd string, timeout time.Duration) ([]string, error) {
 		}
 		e.stale = false
 	}
+	e.note(">", cmd)
 	if _, err := e.port.Write([]byte(cmd + "\r")); err != nil {
 		return nil, e.lost(err)
 	}
@@ -115,10 +133,15 @@ func (e *ELM) command(cmd string, timeout time.Duration) ([]string, error) {
 			// Some copies send stray zero bytes.
 			e.silent = 0
 			s := strings.ReplaceAll(string(text[:i]), "\x00", "")
-			return strings.FieldsFunc(s, func(r rune) bool { return r == '\r' || r == '\n' }), nil
+			lines := strings.FieldsFunc(s, func(r rune) bool { return r == '\r' || r == '\n' })
+			for _, l := range lines {
+				e.note("<", l)
+			}
+			return lines, nil
 		}
 		if time.Now().After(end) || len(text) > 64<<10 {
 			e.stale = true
+			e.note("<", fmt.Sprintf("(no prompt after %v, %d characters)", timeout, len(text)))
 			if e.silent++; e.silent >= maxSilent {
 				return nil, fmt.Errorf("%w: %v", ErrLost, errTimeout)
 			}
@@ -160,13 +183,7 @@ func (e *ELM) RequestTo(u Unit, req []byte, size int) ([]byte, error) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if err := e.find(); err != nil {
-		return nil, err
-	}
-	if u == (Unit{}) {
-		u = e.units[0]
-	}
-	if err := e.use(u); err != nil {
+	if err := e.reach(u); err != nil {
 		return nil, err
 	}
 	// When the length of the reply is known, the ELM327 can stop waiting as
@@ -191,6 +208,90 @@ func (e *ELM) RequestTo(u Unit, req []byte, size int) ([]byte, error) {
 		return m, err
 	}
 	return e.ask(req, "")
+}
+
+// reach finds the car if needed and makes the adapter talk to u.
+func (e *ELM) reach(u Unit) error {
+	if err := e.find(); err != nil {
+		return err
+	}
+	if u == (Unit{}) {
+		u = e.units[0]
+	}
+	return e.use(u)
+}
+
+// ScanTo is RequestTo with the longer list of the scan. Most questions of a
+// scan are refused, so it learns how many lines a refusal takes: the ELM327
+// then does not have to wait for more.
+func (e *ELM) ScanTo(u Unit, req []byte) ([]byte, error) {
+	if !AllowedInScan(req) {
+		return nil, ErrNotAllowed
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.reach(u); err != nil {
+		return nil, err
+	}
+	var refused Refused
+	if n := e.refusal[u]; n > 0 && !e.noCount && !e.legacy {
+		m, err := e.ask(req, fmt.Sprint(n))
+		if err == nil || errors.As(err, &refused) || errors.Is(err, ErrLost) || errors.Is(err, errTimeout) {
+			return m, err
+		}
+		// A longer reply was cut off; ask again and wait for all of it.
+	}
+	m, err := e.ask(req, "")
+	if errors.Is(err, errMissing) { // the rest of a reply that was cut off
+		m, err = e.ask(req, "")
+	}
+	if errors.As(err, &refused) && e.lines <= 9 {
+		if e.refusal == nil {
+			e.refusal = map[Unit]int{}
+		}
+		e.refusal[u] = e.lines
+	}
+	return m, err
+}
+
+// Log returns the first lines of the talk with the adapter.
+func (e *ELM) Log() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.log...)
+}
+
+// CountsLines tells whether the adapter knows the number of expected lines.
+func (e *ELM) CountsLines() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return !e.noCount && !e.legacy
+}
+
+// Voltage is the battery voltage that the adapter measures itself.
+func (e *ELM) Voltage() (float64, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r, err := e.command("ATRV", 2*time.Second)
+	if err != nil || len(r) == 0 {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(strings.TrimRight(strings.TrimSpace(r[0]), "Vv"), 64)
+	return v, err == nil && v > 5
+}
+
+func (e *ELM) Network() Network {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	n := Network{Older: e.legacy}
+	if p, err := strconv.ParseUint(string(e.protocol), 16, 8); err == nil {
+		n.Protocol = int(p)
+	}
+	if len(e.units) > 0 {
+		n.Extended = e.units[0].Extended
+		n.BroadcastOnly = !e.legacy && e.units[0].isBroadcast()
+	}
+	return n
 }
 
 // use makes the adapter talk to one control unit.
@@ -322,7 +423,7 @@ func (e *ELM) find() error {
 	if err := e.must("ATSP" + n); err != nil {
 		return err
 	}
-	e.legacy, e.units = true, []Unit{{}}
+	e.legacy, e.units, e.protocol = true, []Unit{{}}, n[0]
 	return nil
 }
 
@@ -390,7 +491,7 @@ func (e *ELM) hello(protocol byte) (bool, error) {
 			units[i] = units[i].broadcast()
 		}
 	}
-	e.units = units
+	e.units, e.protocol = units, protocol
 	return true, nil
 }
 
@@ -414,10 +515,11 @@ func parseHello(line string, extended bool) (found, bool) {
 }
 
 func (e *ELM) ask(req []byte, count string) ([]byte, error) {
-	lines, err := e.command(fmt.Sprintf("%X", req)+count, maxWait)
+	lines, err := e.command(fmt.Sprintf("%X", req)+count, waits.Longest)
 	if err != nil {
 		return nil, err
 	}
+	e.lines = len(lines)
 	msgs, err := parseELM(lines)
 	if e.legacy {
 		msgs = likeCAN(req, msgs)
@@ -505,7 +607,7 @@ func parseELM(lines []string) (msgs [][]byte, err error) {
 			i, e1 := strconv.ParseUint(s[:1], 16, 8)
 			b, e2 := hex.DecodeString(s[2:])
 			if e1 != nil || e2 != nil || want == 0 || int(i) != next%16 {
-				return msgs, errors.New("part of the reply is missing")
+				return msgs, errMissing
 			}
 			next++
 			long = append(long, b...)
@@ -523,7 +625,7 @@ func parseELM(lines []string) (msgs [][]byte, err error) {
 		msgs = append(msgs, b)
 	}
 	if want != 0 {
-		return msgs, errors.New("part of the reply is missing")
+		return msgs, errMissing
 	}
 	return msgs, err
 }

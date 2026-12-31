@@ -15,6 +15,7 @@ import (
 	"canmon/internal/can"
 	"canmon/internal/monitor"
 	"canmon/internal/obd"
+	"canmon/internal/scan"
 )
 
 // App holds the methods that the window can call.
@@ -25,6 +26,13 @@ type App struct {
 	session int
 	dirMu   sync.Mutex
 	dir     string // for recordings; empty: the standard folder
+
+	scanMu   sync.Mutex
+	scan     *scan.Scan         // nil until the first one
+	stopScan context.CancelFunc // pauses the round that runs
+
+	scanKind    string // the adapter that was used last, under mu
+	scanBitrate int
 }
 
 // connection is the running session. Its rights are checked here, so the
@@ -32,6 +40,8 @@ type App struct {
 type connection struct {
 	session int
 	rights  adapter.Rights
+	kind    adapter.Kind
+	bitrate int
 	mon     *monitor.Monitor // nil for an ELM327
 	link    obd.Link         // nil when requests are locked
 	reader  *obd.Reader      // nil when requests are locked
@@ -79,11 +89,12 @@ func (a *App) StartLive(id string, bitrate int, listenOnly bool) (Started, error
 	if err != nil {
 		return Started{}, err
 	}
-	c := &connection{rights: adapter.RightsFor(con.Kind, listenOnly), link: con.Link, rec: &recorder{}}
+	c := &connection{rights: adapter.RightsFor(con.Kind, listenOnly), kind: con.Kind, link: con.Link, rec: &recorder{}}
 	s := Started{Rights: c.rights}
 	a.session++
 	c.session, s.Session = a.session, a.session
 	if con.Bus != nil {
+		c.bitrate = bitrate
 		var tap func(can.Frame)
 		ready := make(chan struct{})
 		if c.rights.Requests {
@@ -153,6 +164,7 @@ func (a *App) stopLocked() {
 		return
 	}
 	a.cur = nil
+	a.PauseScan()
 	if c.link != nil {
 		c.link.Close()
 	}

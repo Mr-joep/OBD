@@ -9,6 +9,8 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+
+	"canmon/internal/about"
 )
 
 //go:embed frontend
@@ -17,7 +19,7 @@ var assets embed.FS
 func main() {
 	app := &App{}
 	err := wails.Run(&options.App{
-		Title:            "CAN Monitor",
+		Title:            about.Name,
 		Width:            1100,
 		Height:           720,
 		MinWidth:         760,

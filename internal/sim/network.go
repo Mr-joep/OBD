@@ -93,6 +93,9 @@ func civic(c car) network {
 		"222012": "622012FFF00000 134A058237C7 D12D37C7D12D00 00000000000000 00000000000000 0000000000",
 	})
 	engine := func(req []byte) [][]byte {
+		if string(req) == "\x01\x0D" {
+			return [][]byte{{0x41, 0x0D, 0}} // the real one was parked
+		}
 		if len(req) > 1 && req[0] == 0x01 || len(req) > 0 && req[0] == 0x07 {
 			return c.reply(req)
 		}
@@ -100,13 +103,15 @@ func civic(c car) network {
 			"0902": "490201" + fmt.Sprintf("%X", "JHMFD30008S000000")})(req)
 	}
 	at := func(a uint32, f func([]byte) [][]byte) unit { return unit{0x18DA00F1 | a<<8, 0x18DAF100 | a, f} }
-	return network{protocol: '7', units: []unit{at(0x01, battery), at(0x02, small("1K001-RMX-E050", "00")), at(0x11, engine), at(0x1D, small("37806-RMX-E030", "00"))}}
+	return network{protocol: '7', units: []unit{at(0x01, battery), at(0x02, small("1K001-RMX-E050", "00")), at(0x11, several(engine)), at(0x1D, small("37806-RMX-E030", "00"))}}
 }
 
 // old is a car from before CAN (ISO 9141).
 func old(c car) network {
 	return network{protocol: '3', units: []unit{{0, 0, func(req []byte) [][]byte {
 		switch {
+		case string(req) == "\x01\x0D":
+			return [][]byte{{0x41, 0x0D, 0}}
 		case req[0] == 0x01 && len(req) == 2:
 			return c.reply(req)
 		case req[0] == 0x03:

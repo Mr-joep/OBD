@@ -92,3 +92,20 @@ dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
 #settings #settings-note:not(.bad) { color: var(--accent); }
 #set-folder, #version { color: var(--dim); overflow-wrap: anywhere; }
 #fault-note { margin: -8px 0 20px; color: var(--dim); }
+#scan { max-width: 860px; padding: 4px 20px 24px; }
+#scan h2 { margin: 20px 0 8px; padding-bottom: 4px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--line); }
+#scan p { margin: 4px 0; color: var(--dim); }
+#scan p.bad { color: var(--bad); }
+#scan p.note { color: var(--warn); }
+#scan label { color: var(--text); }
+#scan .check { display: flex; align-items: baseline; gap: 8px; min-height: 28px; }
+#scan .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 38px; }
+#scan .line span { color: var(--dim); }
+#scan .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 16px; }
+#scan .fields label, #scan .block { display: flex; flex-direction: column; gap: 4px; }
+#scan .block { margin-top: 8px; }
+#scan textarea { font: inherit; color: var(--text); background: #272d37; border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; resize: vertical; }
+#scan-bar { width: 100%; height: 10px; accent-color: var(--accent); }
+#scan-status, #scan-saved { min-height: 1.4em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#scan-text { max-height: 320px; overflow: auto; padding: 8px; font: 12px Consolas, monospace; background: #0f1216; border: 1px solid var(--line); border-radius: 4px; }
+#scan summary { margin: 12px 0 6px; cursor: pointer; }

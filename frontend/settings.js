@@ -177,6 +177,7 @@ async function afterConnect(live = false, recordToo = false) {
   const here = () => running && s === session;
   if (settings.autoRecord || recordToo) await startRecording();
   if (!here() || !rights.requests) return;
+  if (scanLost && scanStatus.open) return scanRound(scanLost); // the scan was running when the connection was lost
   for (;;) {
     try {
       await askOffered();
@@ -197,7 +198,10 @@ setInterval(() => { if (running && settings.awake) api().StayAwake(); }, 30000);
 
 (async () => {
   applySettings();
-  api().Version().then((v) => ($("version").textContent = v));
+  api().About().then((a) => {
+    document.title = a.name;
+    $("version").textContent = `${a.name} ${a.version}, built from ${a.build}`;
+  });
   await refresh();
   if (settings.device !== "last") {
     if (sources.some((s) => s.id === settings.device)) $("source").value = settings.device;

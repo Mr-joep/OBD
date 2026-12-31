@@ -35,6 +35,7 @@ func elmLink(t *testing.T) (*obd.ELM, *sim.ELM) {
 
 // Both adapters must give the same answers.
 func TestBothLinks(t *testing.T) {
+	t.Parallel()
 	c, _ := canLink(t)
 	e, _ := elmLink(t)
 	if e.Version != "ELM327 v1.5" {
@@ -95,6 +96,7 @@ func TestBothLinks(t *testing.T) {
 }
 
 func TestOnlyReadRequests(t *testing.T) {
+	t.Parallel()
 	c, bus := canLink(t)
 	e, port := elmLink(t)
 	sent := 0
@@ -158,6 +160,7 @@ func TestCANSilenceAndStop(t *testing.T) {
 }
 
 func TestCANLostPart(t *testing.T) {
+	t.Parallel()
 	var l *obd.CANLink
 	f := func(b ...byte) {
 		x := can.Frame{ID: 0x7E8, Len: 8}
@@ -227,6 +230,7 @@ func checkCivic(t *testing.T, l obd.Link) {
 }
 
 func TestCivicELM(t *testing.T) {
+	t.Parallel()
 	l, err := obd.NewELM(sim.NewCivicELM())
 	if err != nil {
 		t.Fatal(err)
@@ -246,6 +250,7 @@ func TestCivicCAN(t *testing.T) {
 
 // A car from before CAN gives other replies to the same questions.
 func TestOldCar(t *testing.T) {
+	t.Parallel()
 	l, err := obd.NewELM(sim.NewOldELM())
 	if err != nil {
 		t.Fatal(err)
@@ -338,5 +343,50 @@ func TestVivaro(t *testing.T) {
 				t.Errorf("%+v %v", info, err)
 			}
 		})
+	}
+}
+
+// The scan may ask more, but nothing that changes something.
+func TestOnlyReadInScan(t *testing.T) {
+	t.Parallel()
+	c, bus := canLink(t)
+	e, port := elmLink(t)
+	sent := 0
+	bus.Requests = func([]byte) { sent++ }
+	before := len(port.Lines)
+	bad := [][]byte{nil, {}, {0x01}, {0x04}, {0x08, 1}, {0x10, 0x03}, {0x11, 0x01}, {0x14, 0xFF, 0xFF, 0xFF}, {0x19, 0x02}, {0x19, 0x04, 1}, {0x19, 0x42, 1}, {0x1A}, {0x21},
+		{0x22, 0x01}, {0x22, 1, 2, 3}, {0x22, 1, 2, 3, 4, 5, 6, 7, 8}, {0x23, 0x11, 0}, {0x27, 0x01}, {0x28, 0}, {0x2E, 0xF1, 0x90}, {0x2F, 1, 2}, {0x30, 1}, {0x31, 1, 2}, {0x32, 1}, {0x34, 0}, {0x35, 0},
+		{0x36, 1}, {0x37}, {0x3B, 1, 2}, {0x3D, 1}, {0x3E, 0x80}, {0x85, 2}, {0x18, 0x00, 0xFF, 0x00}}
+	for _, req := range bad {
+		for _, l := range []interface {
+			ScanTo(obd.Unit, []byte) ([]byte, error)
+		}{c.(*obd.CANLink), e} {
+			if _, err := l.ScanTo(obd.Unit{}, req); err != obd.ErrNotAllowed {
+				t.Errorf("% X: %v", req, err)
+			}
+		}
+	}
+	if sent != 0 || len(port.Lines) != before {
+		t.Error("a forbidden request reached the car")
+	}
+	for s := 0; s < 256; s++ {
+		for n := 1; n <= 8; n++ {
+			for _, second := range []byte{0, 1, 2, 4, 6, 0xF1, 0xFF} {
+				req := make([]byte, n)
+				req[0] = byte(s)
+				if n > 1 {
+					req[1] = second
+				}
+				if obd.AllowedInScan(req) && !slices.Contains([]byte{0x01, 0x02, 0x03, 0x06, 0x07, 0x09, 0x0A, 0x17, 0x18, 0x19, 0x1A, 0x21, 0x22, 0x3E}, req[0]) {
+					t.Errorf("% X is allowed", req)
+				}
+				if obd.Allowed(req) && !obd.AllowedInScan(req) {
+					t.Errorf("% X is only allowed outside a scan", req)
+				}
+			}
+		}
+	}
+	if obd.Allowed([]byte{0x22, 0x12, 0x34}) || obd.Allowed([]byte{0x06, 0x00}) || obd.Allowed([]byte{0x02, 0x00, 0x00}) {
+		t.Error("the list for normal use has become longer")
 	}
 }

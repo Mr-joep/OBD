@@ -133,6 +133,9 @@ func NewCivicBus() *Bus { return newBus(civic, false) }
 // NewVivaroBus is an Opel Vivaro 2023 diesel.
 func NewVivaroBus() *Bus { return newBus(vivaro, false) }
 
+// NewParkedBus is the car of NewParkedELM behind a CAN adapter.
+func NewParkedBus(running bool) *Bus { return newBus(parked(running), false) }
+
 func newBus(kind func(car) network, listenOnly bool) *Bus {
 	c := car{time.Now()}
 	return &Bus{car: c, net: kind(c), listenOnly: listenOnly, replies: make(chan can.Frame, 256), flow: make(chan struct{}, 1), done: make(chan struct{})}
@@ -284,8 +287,9 @@ type ELM struct {
 	out      []byte
 	echo     bool
 	closed   bool
-	Mute     bool     // stop answering, for tests
-	Lines    []string // everything received, for tests
+	Mute     bool          // stop answering, for tests
+	Delay    time.Duration // per question to the car
+	Lines    []string      // everything received, for tests
 }
 
 func NewELM() *ELM { return &ELM{net: golf(car{time.Now()}), protocol: '0', echo: true} }
@@ -295,6 +299,12 @@ func NewCivicELM() *ELM { return &ELM{net: civic(car{time.Now()}), protocol: '0'
 
 // NewVivaroELM is an Opel Vivaro 2023 diesel behind an ELM327.
 func NewVivaroELM() *ELM { return &ELM{net: vivaro(car{time.Now()}), protocol: '0', echo: true} }
+
+// NewParkedELM is a parked Golf with several control units, for trying a scan.
+// It is the same car with the engine off and with the engine running.
+func NewParkedELM(running bool) *ELM {
+	return &ELM{net: parked(running)(car{time.Now()}), protocol: '0', echo: true}
+}
 
 // NewOldELM is a car from before CAN behind an ELM327.
 func NewOldELM() *ELM { return &ELM{net: old(car{time.Now()}), protocol: '0', echo: true} }
@@ -342,6 +352,9 @@ func (e *ELM) Write(b []byte) (int, error) {
 		if e.echo {
 			e.out = append(e.out, line+"\r"...)
 		}
+		if !strings.HasPrefix(line, "AT") {
+			time.Sleep(e.Delay)
+		}
 		e.out = append(e.out, e.handle(line)+"\r\r>"...)
 	}
 }
@@ -352,6 +365,8 @@ func (e *ELM) handle(line string) string {
 	case cmd == "Z" && isAT:
 		e.echo, e.headers, e.header, e.protocol = true, false, "", '0'
 		return "\r\rELM327 v1.5"
+	case cmd == "RV" && isAT:
+		return "12.4V"
 	case cmd == "DPN" && isAT:
 		return "A" + string(e.net.protocol)
 	case isAT:
@@ -367,14 +382,31 @@ func (e *ELM) handle(line string) string {
 		}
 		return "OK"
 	}
+	count := 0
 	if len(line)%2 == 1 { // the last digit is the number of lines to wait for
+		count = int(line[len(line)-1] - '0')
 		line = line[:len(line)-1]
 	}
 	switch e.protocol {
 	case '0':
 		return "SEARCHING...\r" + e.net.request(line, "", e.headers)
 	case e.net.protocol:
-		return e.net.request(line, e.header, e.headers)
+		return firstLines(e.net.request(line, e.header, e.headers), count)
 	}
 	return "NO DATA"
+}
+
+// firstLines cuts a reply off after count messages, like an ELM327 that is
+// told how many to expect. The line with the length does not count.
+func firstLines(reply string, count int) string {
+	lines := strings.Split(reply, "\r")
+	for i, l := range lines {
+		if len(l) == 3 {
+			continue
+		}
+		if count--; count == 0 {
+			return strings.Join(lines[:i+1], "\r")
+		}
+	}
+	return reply
 }

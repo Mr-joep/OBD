@@ -55,6 +55,17 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 - Start, pause and stop a recording at any moment while connected
 - Saving live values to a `.csv` file, and playing it back with the same table and graphs, with a timeline to jump, select a block and zoom in
 
+### Scan car
+
+Tested with the simulated cars only, not on a real car yet.
+
+- Makes one file (`.obdscan`) with everything needed to add support for a car. The format is described in [docs/scan-format.md](docs/scan-format.md)
+- **Quick, Normal or Deep**, in two rounds: engine off and engine idling
+- Pause, continue after a lost connection, and stop while keeping what was read
+- Stops when the car moves, when the battery gets below 11.8 V with the engine off, or when the engine state does not fit the round
+- Only reads, with its own fixed list of services
+- Shows what is in the file before saving. The last 6 characters of the VIN, serial numbers, known injector codes and workshop numbers are left out, also inside other data
+
 ### Settings
 
 - Language (English only for now) and text size

@@ -1,0 +1,19 @@
+name: Build
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build -tags desktop,production -ldflags "-s -w -H windowsgui" -o CANMonitor.exe .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CANMonitor
+          path: CANMonitor.exe

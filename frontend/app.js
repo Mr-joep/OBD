@@ -57,7 +57,8 @@ function controls() {
   lock("tab-ids", !now.traffic, noTraffic);
   lock("tab-trace", !now.traffic, noTraffic);
   lock("tab-car", !now.requests, "Locked: turn off Listen only to ask the car for data.");
-  for (const id of ["choose", "live", "faults", "identify"]) lock(id, !running || !now.requests, "Press Connect first.");
+  for (const id of ["choose", "live", "faults", "identify"]) lock(id, !running || !now.requests || scanning, scanning ? "A scan is running." : "Press Connect first.");
+  scanControls();
   if (!now.traffic && (view === "ids" || view === "trace")) setView("car");
   if (!now.requests && view === "car") setView("ids");
 
@@ -223,7 +224,7 @@ function drawTrace() {
 setInterval(() => {
   if (!dirty || paused) return;
   dirty = false;
-  $("empty").hidden = trace.length > 0 || view === "car" || view === "settings";
+  $("empty").hidden = trace.length > 0 || (view !== "ids" && view !== "trace");
   $("empty").textContent = running
     ? "Listening, but nothing received yet. Many cars send little on the OBD port until something asks for data."
     : "Choose a source and press Connect.";
@@ -233,7 +234,7 @@ setInterval(() => {
 
 function setView(v) {
   view = v;
-  for (const x of ["ids", "trace", "car", "settings"]) {
+  for (const x of ["ids", "trace", "car", "scan", "settings"]) {
     $(x).hidden = x !== v;
     $("tab-" + x).setAttribute("aria-pressed", x === v);
   }
@@ -289,6 +290,7 @@ function onEnded(e) {
   const file = e.file ? ` Saved to ${e.file}` : "";
   status(e.error ? `Stopped: ${e.error}.${file}` : `Finished.${file}`, !!e.error);
   controls();
+  if (retryable && settings.reconnect) scanLost = scanNow; // goes on after connecting again
   if (retryable) connectAgain(`Connection lost: ${e.error}.${file}`, live, recording);
 }
 
@@ -758,7 +760,7 @@ const startRecording = () => record(async () => {
   rec = { file, paused: false, ms: 0, since: performance.now() };
   status(`Recording to ${file}`);
   // An ELM327 only has something to record while live values are read.
-  if (!rights.traffic && !polling) poll();
+  if (!rights.traffic && !polling && !scanning) poll();
 });
 $("rec-start").onclick = startRecording;
 $("rec-pause").onclick = () => record(async () => {

@@ -2,7 +2,6 @@ package obd
 
 import (
 	"errors"
-	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -11,9 +10,7 @@ import (
 )
 
 const (
-	padding  = 0x55
-	maxWait  = 5 * time.Second        // including "please wait" replies
-	findWait = 250 * time.Millisecond // for all control units to say hello
+	padding = 0x55
 )
 
 // defaultEngine is used as long as no control unit has answered.
@@ -33,7 +30,7 @@ type CANLink struct {
 
 // NewCANLink sends with send. Received frames must be passed to Deliver.
 func NewCANLink(send func(can.Frame) error) *CANLink {
-	return &CANLink{send: send, timeout: time.Second, frames: make(chan can.Frame, 1024), done: make(chan struct{})}
+	return &CANLink{send: send, timeout: waits.Reply, frames: make(chan can.Frame, 1024), done: make(chan struct{})}
 }
 
 // Deliver takes a received frame. It never blocks.
@@ -65,7 +62,7 @@ func (l *CANLink) Present(units []Unit) ([]Unit, error) {
 		if err := l.transmit(u.Request, u.Extended, 2, 0x3E, 0x00); err != nil {
 			return nil, err
 		}
-		_, err := l.from(u, time.Now().Add(120*time.Millisecond))
+		_, err := l.from(u, time.Now().Add(waits.Present))
 		if err == nil {
 			out = append(out, u)
 		} else if err != ErrNoAnswer {
@@ -115,7 +112,7 @@ func (l *CANLink) find() error {
 			return err
 		}
 		var fs []found
-		for end := time.Now().Add(findWait); ; {
+		for end := time.Now().Add(waits.Find); ; {
 			f, err := l.receive(time.Until(end))
 			if err == ErrNoAnswer {
 				break
@@ -139,7 +136,7 @@ func (l *CANLink) find() error {
 			if err := l.transmit(e.Request, extended, 2, 0x01, 0x00); err != nil {
 				return err
 			}
-			if _, err := l.from(e, time.Now().Add(findWait)); err == ErrNoAnswer {
+			if _, err := l.from(e, time.Now().Add(waits.Find)); err == ErrNoAnswer {
 				for i := range l.units {
 					l.units[i] = l.units[i].broadcast()
 				}
@@ -169,6 +166,32 @@ func (l *CANLink) RequestTo(u Unit, req []byte, _ int) ([]byte, error) {
 	if !Allowed(req) {
 		return nil, ErrNotAllowed
 	}
+	return l.exchange(u, req)
+}
+
+// ScanTo is RequestTo with the longer list of the scan.
+func (l *CANLink) ScanTo(u Unit, req []byte) ([]byte, error) {
+	if !AllowedInScan(req) {
+		return nil, ErrNotAllowed
+	}
+	return l.exchange(u, req)
+}
+
+func (l *CANLink) Network() Network {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := Network{Protocol: 6}
+	if len(l.units) > 0 {
+		n.Extended = l.units[0].Extended
+		n.BroadcastOnly = l.units[0].isBroadcast()
+	}
+	if n.Extended {
+		n.Protocol = 7
+	}
+	return n
+}
+
+func (l *CANLink) exchange(u Unit, req []byte) ([]byte, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(l.units) == 0 {
@@ -187,7 +210,7 @@ func (l *CANLink) RequestTo(u Unit, req []byte, _ int) ([]byte, error) {
 	if err := l.transmit(u.Request, u.Extended, append([]byte{byte(len(req))}, req...)...); err != nil {
 		return nil, err
 	}
-	deadline := time.Now().Add(maxWait)
+	deadline := time.Now().Add(waits.Longest)
 	for {
 		msg, err := l.message(u, req, deadline)
 		if err != nil {
@@ -242,13 +265,13 @@ func (l *CANLink) message(u Unit, req []byte, deadline time.Time) ([]byte, error
 			for seq := byte(1); len(msg) < n; seq++ {
 				b, err := l.from(u, deadline)
 				if errors.Is(err, ErrNoAnswer) {
-					return nil, fmt.Errorf("part of the reply is missing")
+					return nil, errMissing
 				}
 				if err != nil {
 					return nil, err
 				}
 				if b[0] != 0x20|seq&0x0F {
-					return nil, fmt.Errorf("part of the reply is missing")
+					return nil, errMissing
 				}
 				msg = append(msg, b[1:]...)
 			}

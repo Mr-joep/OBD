@@ -42,6 +42,7 @@
   <button id="tab-ids" aria-pressed="true">By ID</button>
   <button id="tab-trace" aria-pressed="false">Trace</button>
   <button id="tab-car" aria-pressed="false">Car data</button>
+  <button id="tab-scan" aria-pressed="false">Scan car</button>
   <button id="tab-settings" aria-pressed="false">Settings</button>
   <span id="traffic-tools">
   <label>Filter IDs <input id="filter" placeholder="e.g. 7E, 1A0" spellcheck="false"></label>
@@ -84,6 +85,67 @@
     <table id="fault-list" hidden><thead><tr><th>Control unit</th><th>Fault code</th><th>Type</th><th>Meaning</th></tr></thead><tbody></tbody></table>
     <p id="fault-note" role="status" hidden></p>
     <table id="info-list" hidden><thead><tr><th>Engine control unit</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+  <section id="scan" hidden>
+    <p>A scan makes one file with everything that is needed to add support for your car. It only reads; it changes nothing in the car.</p>
+    <p id="scan-locked" class="note"></p>
+
+    <h2>1. Prepare</h2>
+    <p>Park the car, pull the handbrake and leave it in neutral or P. Do not drive during a scan. Never run the engine in a closed garage.</p>
+    <label class="check"><input type="checkbox" id="scan-parked"> I am parked, with the handbrake on</label>
+
+    <h2>2. About the car</h2>
+    <div class="fields">
+      <label>Make <input id="scan-make" maxlength="40" spellcheck="false"></label>
+      <label>Model <input id="scan-model" maxlength="60" spellcheck="false"></label>
+      <label>Year <input id="scan-year" type="number" min="1980" max="2100"></label>
+      <label>Engine <input id="scan-engine" maxlength="60" placeholder="e.g. 1.5 TSI 110 kW" spellcheck="false"></label>
+      <label>Fuel <select id="scan-fuel"><option value="">Choose…</option><option value="petrol">Petrol</option><option value="diesel">Diesel</option><option value="hybrid">Hybrid</option><option value="electric">Electric</option><option value="lpg">LPG or CNG</option></select></label>
+      <label>Gearbox <select id="scan-gearbox"><option value="">Choose…</option><option value="manual">Manual</option><option value="automatic">Automatic</option></select></label>
+    </div>
+
+    <h2>3. How much</h2>
+    <div id="scan-levels" role="radiogroup" aria-label="How much to scan">
+      <label class="check"><input type="radio" name="scan-level" id="scan-quick" value="quick"> <span><b>Quick</b>, 1 to 3 minutes: standard data, all control units, faults and known values</span></label>
+      <label class="check"><input type="radio" name="scan-level" id="scan-normal" value="normal" checked> <span><b>Normal</b>, 10 to 15 minutes: also where this make usually has data. <b>Best choice.</b></span></label>
+      <label class="check"><input type="radio" name="scan-level" id="scan-deep" value="deep"> <span><b>Deep</b>, 35 to 40 minutes per control unit: everything of the control units you choose, the others as with Quick</span></label>
+    </div>
+    <div id="scan-choose" hidden>
+      <button id="scan-find">Find control units</button>
+      <div id="scan-units"></div>
+    </div>
+
+    <h2>4. Two rounds</h2>
+    <p>Do both rounds if you can. What changes between them shows what a value means. Without the engine running, the battery drains: use a charger for a long scan.</p>
+    <div class="line"><button id="scan-off" class="primary">Start round: ignition on, engine off</button> <span id="scan-off-state"></span></div>
+    <div class="line"><button id="scan-idle" class="primary">Start round: engine idling</button> <span id="scan-idle-state"></span></div>
+    <div id="scan-busy" hidden>
+      <progress id="scan-bar" max="100" aria-label="Progress of this round"></progress>
+      <div class="line"><button id="scan-pause">Pause</button> <button id="scan-continue">Continue</button> <button id="scan-stop">Stop this round</button> <span id="scan-left"></span></div>
+    </div>
+    <p id="scan-status" role="status"></p>
+    <p id="scan-warning" class="note" hidden></p>
+
+    <h2>5. What the dashboard shows</h2>
+    <p>This is the most valuable part: it proves which value is which. Fill it in right after the last round.</p>
+    <div class="fields">
+      <label>Mileage (km) <input id="scan-odometer" type="number" min="0" max="2000000"></label>
+      <label>Coolant (°C) <input id="scan-coolant" type="number" min="-50" max="150"></label>
+      <label>Fuel level (%) <input id="scan-level-fuel" type="number" min="0" max="100"></label>
+      <label>Outside (°C) <input id="scan-outside" type="number" min="-60" max="70" step="0.5"></label>
+      <label>Warning lights <input id="scan-lights" maxlength="200" placeholder="e.g. none, or ABS"></label>
+    </div>
+    <label class="block">Notes <textarea id="scan-notes" rows="3" maxlength="2000" placeholder="Anything special about this car. Leave out names and number plates."></textarea></label>
+
+    <h2>6. Look and save</h2>
+    <p>The file also contains the mileage, the fault codes and what you typed here. The last 6 characters of the VIN and the serial numbers that the app recognises are left out.</p>
+    <div class="line"><button id="scan-preview">Show what is in the file</button> <button id="scan-save" class="primary">Save scan</button> <span class="gap"></span> <button id="scan-new">New scan</button></div>
+    <p id="scan-saved" role="status"></p>
+    <div id="scan-content" hidden>
+      <p id="scan-hidden"></p>
+      <table id="scan-table"><thead><tr><th>Control unit</th><th>Address</th><th class="num">Answers</th><th class="num">Changing</th><th class="num">Refused</th></tr></thead><tbody></tbody></table>
+      <details><summary>The file itself</summary><pre id="scan-text" tabindex="0"></pre></details>
+    </div>
   </section>
   <section id="settings" hidden>
     <h2>General</h2>
@@ -153,6 +215,7 @@
 <footer><span id="status" role="status">Ready</span><span class="gap"></span><span id="counts"></span></footer>
 <script src="app.js"></script>
 <script src="replay.js"></script>
+<script src="scan.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

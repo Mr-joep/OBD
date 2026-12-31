@@ -5,7 +5,8 @@ A Windows desktop app, written in Go, that shows and saves live data from a car 
 The app can only read. It has no function to clear faults, change settings or flash a control unit.
 
 - [FEATURES.md](FEATURES.md): what works now and what is being worked on
-- [PLAN.md](PLAN.md): what still needs to be added
+- [ROADMAP.md](ROADMAP.md): the whole plan; [PLAN.md](PLAN.md): what is still open for reading cars
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to help, for example with a scan of your car
 
 > **Status:** live values, ECU info and reading fault codes work on a real car with a Bluetooth ELM327, tested with the engine idling. That car had no fault codes. Live values and fault codes also work on a Honda Civic Hybrid and an Opel Vivaro 2023 diesel. CAN adapters are only tested with the simulated cars.
 
@@ -104,3 +105,12 @@ Close the app before building.
 | `internal/obd/` | Requests to the car, for CAN adapters and ELM327 |
 | `internal/monitor/` | Moving messages to the screen and the file |
 | `internal/sim/` | The simulated cars |
+| `internal/scan/` | Scanning a car, and the [file format](docs/scan-format.md) |
+| `docs/cars/` | What was measured on each real car |
+| `tools/uitest/` | Scripts that operate the real window |
+
+## Licence
+
+The code is **source available** under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): you may use, change and share it, but not commercially. A garage may not use it for paid work. This is not "open source" in the official meaning.
+
+The car data (the folder `cars/`, and the tables with values and addresses in `internal/obd/`) is licensed under [CC BY-SA 4.0](cars/LICENSE). Parts of it come from [OBDb](https://github.com/OBDb).
