@@ -41,7 +41,7 @@ function scanControls() {
   for (const x of document.querySelectorAll("[name=scan-level]")) x.disabled = scanning || rounds.length > 0;
   $("scan-choose").hidden = scanLevel() !== "deep" || rounds.length > 0;
   lock("scan-find", locked || !parked || scanning, why);
-  for (const id of ["scan-preview", "scan-save"]) lock(id, scanning || !rounds.length, scanning ? "Pause first." : "Nothing has been scanned yet.");
+  for (const id of ["scan-preview", "scan-save", "scan-send"]) lock(id, scanning || !rounds.length, scanning ? "Pause first." : "Nothing has been scanned yet.");
   lock("scan-new", scanning, "Pause first.");
 }
 
@@ -67,6 +67,7 @@ async function scanDo(what) {
   stopPolling();
   $("scan-saved").textContent = "";
   $("scan-content").hidden = true;
+  disarmSend();
   controls();
   try {
     await what();
@@ -148,6 +149,7 @@ async function scanFile(what) {
   try {
     await what();
   } catch (err) {
+    disarmSend();
     $("scan-saved").textContent = scanError(err);
     $("scan-saved").classList.add("bad");
   }
@@ -182,6 +184,39 @@ $("scan-save").onclick = () => scanFile(async () => {
   const file = await api().SaveScan(scanDetails());
   $("scan-saved").classList.remove("bad");
   $("scan-saved").textContent = `Saved to ${file}`;
+});
+
+// Sending shows first what is in the file; the second press sends it.
+let sendArmed = false;
+function disarmSend() {
+  sendArmed = false;
+  $("scan-send").textContent = "Send scan…";
+}
+for (const e of ["input", "change"]) $("scan").addEventListener(e, disarmSend);
+$("scan-send").onclick = () => scanFile(async () => {
+  $("scan-saved").classList.remove("bad");
+  if (!accountStatus.loggedIn) {
+    $("scan-saved").textContent = "Log in first, on the tab Account. You can also save the scan and send the file on the website.";
+    return;
+  }
+  if (!sendArmed) {
+    await $("scan-preview").onclick();
+    if ($("scan-content").hidden) return;
+    sendArmed = true;
+    $("scan-send").textContent = "Send this now";
+    $("scan-saved").textContent = `This is what will be sent to ${accountStatus.website.replace("https://", "")}. Press “Send this now” if it is all right.`;
+    return;
+  }
+  disarmSend();
+  $("scan-send").disabled = true;
+  $("scan-saved").textContent = "Sending…";
+  try {
+    await api().SendScan(scanDetails());
+    $("scan-saved").textContent = "Sent. Thank you! You can follow it on the tab Account.";
+    loadScans();
+  } finally {
+    scanControls();
+  }
 });
 
 let newArmed = 0;

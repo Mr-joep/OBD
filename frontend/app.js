@@ -234,7 +234,7 @@ setInterval(() => {
 
 function setView(v) {
   view = v;
-  for (const x of ["ids", "trace", "car", "scan", "settings"]) {
+  for (const x of ["ids", "trace", "car", "scan", "account", "settings"]) {
     $(x).hidden = x !== v;
     $("tab-" + x).setAttribute("aria-pressed", x === v);
   }
@@ -287,6 +287,7 @@ function onEnded(e) {
   stopPolling();
   dirty = true;
   rec = null;
+  accountRefresh();
   const file = e.file ? ` Saved to ${e.file}` : "";
   status(e.error ? `Stopped: ${e.error}.${file}` : `Finished.${file}`, !!e.error);
   controls();
@@ -308,6 +309,7 @@ function clearCar() {
   $("charts").replaceChildren();
   lines = new Map();
   $("charts").hidden = true;
+  $("car-saved").hidden = true;
   for (const id of ["values", "fault-list", "info-list"]) {
     $(id).hidden = true;
     $(id).tBodies[0].replaceChildren();
@@ -366,6 +368,8 @@ async function detect() {
   $("car-info").hidden = false;
   $("car-note").hidden = !found.note;
   $("car-note").textContent = found.note;
+  await carFound();
+  if (s !== session || !running) throw "stopped";
   return offered;
 }
 
@@ -394,7 +398,7 @@ let regroup = false; // a value was removed; divide the rest again
 function removeValue(id) {
   const l = lines.get(id);
   if (!l) return;
-  if (!replay) remember("values", savedIds().filter((x) => x !== id));
+  if (!replay) { remember("values", savedIds().filter((x) => x !== id)); carChoice(); }
   lines.delete(id);
   l.tr.remove();
   l.chart.el.remove();
@@ -775,8 +779,8 @@ $("rec-stop").onclick = () => record(async () => {
   const file = await api().StopRecording();
   status(file ? `Saved to ${file}` : "Nothing was recorded, so no file was kept.");
 });
-$("graphs").onchange = () => { remember("graphs", $("graphs").checked); showCharts(); };
-$("interval").onchange = () => remember("interval", $("interval").value);
+$("graphs").onchange = () => { remember("graphs", $("graphs").checked); showCharts(); carChoice(); };
+$("interval").onchange = () => { remember("interval", $("interval").value); carChoice(); };
 $("choose").onclick = openPicker;
 $("picker-search").oninput = searchPicker;
 $("picker-list").onchange = countPicked;
@@ -786,6 +790,7 @@ $("picker-cancel").onclick = () => $("picker").close();
 $("picker-ok").onclick = () => {
   remember("values", boxes().filter((b) => b.checked).map((b) => b.value));
   $("picker").close();
+  carChoice();
   poll();
 };
 $("listen").onchange = controls;

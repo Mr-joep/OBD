@@ -66,6 +66,17 @@ Tested with the simulated cars only, not on a real car yet.
 - Only reads, with its own fixed list of services
 - Shows what is in the file before saving. The last 6 characters of the VIN, serial numbers, known injector codes and workshop numbers are left out, also inside other data
 
+### Account
+
+Not needed: everything else works without one and without internet. Tested with simulated cars.
+
+- **Introduction** at the first start: adapter, account, car. Can be opened again under Settings
+- Log in through the website <https://obd.mr-joep.nl> with a code; the app never sees the password
+- Save the connected car. Its fault codes are added to the history, and the chosen values, sample time and graphs are remembered per car, on every laptop
+- Works offline: changes are sent later. The newest choice wins; history is only added to
+- **Send a scan**, after seeing what is in it, and follow its status
+- What is kept on the PC is encrypted by Windows for this user
+
 ### Settings
 
 - Language (English only for now) and text size

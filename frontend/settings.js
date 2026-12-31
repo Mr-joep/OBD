@@ -111,6 +111,7 @@ function disarmReset() {
   $("settings-reset").textContent = "Reset settings";
 }
 
+$("welcome-again").onclick = () => showWelcome();
 $("tab-settings").onclick = () => { settingsNote(""); showSettings(); setView("settings"); };
 
 // ---- Connecting ----
@@ -208,6 +209,8 @@ setInterval(() => { if (running && settings.awake) api().StayAwake(); }, 30000);
     sourceChanged();
   }
   await useFolder(settings.folder);
+  accountStart();
+  if (!recall("welcomed", false)) return showWelcome();
   if (!settings.autoConnect) return;
   if (settings.device !== "last" && $("source").value !== settings.device)
     return status(`${settings.deviceName || "The chosen device"} was not found, so the app did not connect.`, true);

@@ -60,6 +60,16 @@ func (s *Scan) vinText() string {
 	return ""
 }
 
+// VIN is the VIN of the scanned car, or "" while a round runs. It is only for
+// recognising a saved car.
+func (s *Scan) VIN() string {
+	if !s.mu.TryLock() {
+		return ""
+	}
+	defer s.mu.Unlock()
+	return s.vinText()
+}
+
 // collect finds out what has to be hidden in this scan.
 func (s *Scan) collect() *hider {
 	h := &hider{secret: map[string]string{}, places: map[string]int{}}

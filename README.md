@@ -105,6 +105,7 @@ Close the app before building.
 | `internal/obd/` | Requests to the car, for CAN adapters and ELM327 |
 | `internal/monitor/` | Moving messages to the screen and the file |
 | `internal/sim/` | The simulated cars |
+| `internal/account/` | Logging in, saved cars and sending scans |
 | `internal/scan/` | Scanning a car, and the [file format](docs/scan-format.md) |
 | `docs/cars/` | What was measured on each real car |
 | `tools/uitest/` | Scripts that operate the real window |

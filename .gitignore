@@ -3,3 +3,5 @@
 *.log
 # Scans have no full VIN, but do have mileage and faults.
 *.obdscan
+# website code 
+/web*

@@ -22,6 +22,7 @@ type Reader struct {
 
 	mu    sync.Mutex
 	maker string
+	vin   string
 	units []namedUnit // empty until they are known
 
 	make     maker
@@ -36,6 +37,14 @@ type namedUnit struct {
 }
 
 func NewReader(l Link) *Reader { return &Reader{link: l, pids: 1, dids: 1} }
+
+// VIN is what Detect found, or "". It identifies the car, so do not show it or
+// write it down where it is not needed.
+func (r *Reader) VIN() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.vin
+}
 
 // known returns the control units, or only the engine if they were not found.
 func (r *Reader) known() ([]namedUnit, string) {
@@ -312,6 +321,9 @@ func (r *Reader) Detect() (Car, error) {
 	}
 	c := describeCar(items)
 	r.mu.Lock()
+	if r.vin = items[0].Text; r.vin == notAvailable {
+		r.vin = ""
+	}
 	r.make = maker{c.Maker, c.VAG, c.PSA}
 	r.detected = true
 	r.mu.Unlock()

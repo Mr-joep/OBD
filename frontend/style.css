@@ -109,3 +109,21 @@ dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
 #scan-status, #scan-saved { min-height: 1.4em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 #scan-text { max-height: 320px; overflow: auto; padding: 8px; font: 12px Consolas, monospace; background: #0f1216; border: 1px solid var(--line); border-radius: 4px; }
 #scan summary { margin: 12px 0 6px; cursor: pointer; }
+#account { max-width: 760px; padding: 4px 20px 24px; }
+#account h2 { margin: 20px 0 8px; padding-bottom: 4px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--line); }
+#account p { margin: 4px 0; color: var(--dim); }
+#account .line, #welcome .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 38px; }
+#sync-state { color: var(--dim); }
+#account p.bad, #welcome p.bad { color: var(--bad); }
+#account ul { margin: 8px 0; padding: 0; list-style: none; }
+#account li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+#account li span { flex: 1; color: var(--dim); }
+#account .login-code, #welcome .login-code { margin: 10px 0; font: 600 26px Consolas, monospace; letter-spacing: 3px; color: var(--text); }
+#car-saved { margin: 4px 0 0; color: var(--dim); }
+#welcome { min-height: 380px; }
+#welcome [data-step] { flex: 1; overflow: auto; line-height: 1.5; }
+#welcome h2 { font-size: 20px; }
+#welcome h2:focus { outline: none; }
+#welcome-step { margin: 0; color: var(--dim); }
+#welcome .check { display: flex; align-items: baseline; gap: 8px; min-height: 26px; color: var(--text); }
+#welcome li { margin-bottom: 6px; }

@@ -231,6 +231,8 @@ The first connection to a car stores what was found: protocol, control units, of
 
 ## Phase 4: website
 
+**Status:** built in `web/`, in plain PHP without Composer, and tested on a PC with PHP 8.3 and MariaDB 11.4. Installed on <https://obd.mr-joep.nl> on 2026-12-31. Still to do: sending mail reliably, name and address in the privacy statement, backups, and Turnstile.
+
 Plain PHP without a framework, because it must run on Virtualmin and be easy to maintain. Put it in `web/` of the same repository.
 
 ### Structure
@@ -249,7 +251,7 @@ web/
   config.example.php the real config stays outside the web folder
 ```
 
-PHP 8.3 or newer, MariaDB, PDO with prepared statements. Composer only for sending mail and for testing.
+PHP 8.3 or newer, MariaDB, PDO with prepared statements. No Composer: decided by the owner.
 
 ### Pages
 
@@ -318,12 +320,14 @@ A VIN with an account is personal data. Needed before anyone can register: priva
 
 ## Phase 5: account and sync in the app
 
-- [ ] Log in and out in **Settings**. Everything keeps working without an account and without internet.
-- [ ] Store the token with Windows data protection (DPAPI), never in a normal file.
-- [ ] **Send scan** button, with a clear overview first, and the status afterwards.
-- [ ] Sync cars, history and settings: at startup, after changes, and by hand. Not during a drive.
-- [ ] Conflict: the newest change wins per item; history is only added to, never overwritten.
-- [ ] "What is on the server?" with a delete button.
+- [x] Log in and out, on a tab **Account** of its own. Everything keeps working without an account and without internet.
+- [x] Store the token with Windows data protection (DPAPI), never in a normal file.
+- [x] **Send scan** button, with a clear overview first, and the status afterwards.
+- [x] Sync cars, history and settings: at startup, after changes, and by hand. Not during a drive.
+- [x] Conflict: the newest change wins per item; history is only added to, never overwritten.
+- [x] "What is on the server?": the tab Account shows cars and scans; deleting is done on the website.
+
+**Status:** built, with an introduction for new users. Cars can only be added by the app; the website can show, name and delete them. Tested with simulated cars and two pretend laptops, not with two real ones yet.
 
 **Done when** two laptops show the same cars and chosen values, also after both were changed offline.
 
@@ -452,7 +456,7 @@ A first public release is sensible after phase 5. Phases 8 and 9 must not hold i
 
 ## How to check each phase
 
-1. `go vet ./...` and `go test ./...`; for the website `phpunit`.
+1. `go vet ./...` and `go test ./...`; for the website `php web/tests/run.php`.
 2. Build: `go build -tags desktop,production -ldflags "-s -w -H windowsgui" -o CANMonitor.exe .`
 3. Operate the real window with all simulated cars. Look at a screenshot, not only at text.
 4. Then on a real car, together with the owner. Mark in `FEATURES.md` only what was really tested, and on which car.

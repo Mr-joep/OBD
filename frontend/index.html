@@ -43,6 +43,7 @@
   <button id="tab-trace" aria-pressed="false">Trace</button>
   <button id="tab-car" aria-pressed="false">Car data</button>
   <button id="tab-scan" aria-pressed="false">Scan car</button>
+  <button id="tab-account" aria-pressed="false">Account</button>
   <button id="tab-settings" aria-pressed="false">Settings</button>
   <span id="traffic-tools">
   <label>Filter IDs <input id="filter" placeholder="e.g. 7E, 1A0" spellcheck="false"></label>
@@ -61,6 +62,7 @@
   </table>
   <section id="car" hidden>
     <p id="car-info" role="status" hidden></p>
+    <p id="car-saved" hidden></p>
     <p id="car-note" hidden></p>
     <p>
       <button id="choose">Choose values…</button>
@@ -139,12 +141,45 @@
 
     <h2>6. Look and save</h2>
     <p>The file also contains the mileage, the fault codes and what you typed here. The last 6 characters of the VIN and the serial numbers that the app recognises are left out.</p>
-    <div class="line"><button id="scan-preview">Show what is in the file</button> <button id="scan-save" class="primary">Save scan</button> <span class="gap"></span> <button id="scan-new">New scan</button></div>
+    <div class="line"><button id="scan-preview">Show what is in the file</button> <button id="scan-save" class="primary">Save scan</button> <button id="scan-send" class="primary">Send scan…</button> <span class="gap"></span> <button id="scan-new">New scan</button></div>
     <p id="scan-saved" role="status"></p>
     <div id="scan-content" hidden>
       <p id="scan-hidden"></p>
       <table id="scan-table"><thead><tr><th>Control unit</th><th>Address</th><th class="num">Answers</th><th class="num">Changing</th><th class="num">Refused</th></tr></thead><tbody></tbody></table>
       <details><summary>The file itself</summary><pre id="scan-text" tabindex="0"></pre></details>
+    </div>
+  </section>
+  <section id="account" hidden>
+    <div id="account-out">
+      <h2>Log in</h2>
+      <p>With an account you keep your cars with their history on every laptop, and you can send scans. The app works the same without one.</p>
+      <div class="line"><button id="login" class="primary">Log in…</button> <button id="register">Create an account…</button></div>
+    </div>
+    <div class="login-wait" hidden>
+      <h2>Approve on the website</h2>
+      <p>Your browser opens a page. Log in there and check that it shows this code:</p>
+      <p class="login-code"></p>
+      <div class="line"><button class="login-again">Open the page again</button> <button class="login-cancel">Cancel</button></div>
+    </div>
+    <div id="account-in" hidden>
+      <h2>Account</h2>
+      <div class="line"><span id="account-email"></span> <button id="logout">Log out</button></div>
+      <div class="line"><button id="sync">Sync now</button> <span id="sync-state"></span></div>
+    </div>
+    <p id="account-note" role="status"></p>
+    <div id="account-car" hidden>
+      <h2>Connected car</h2>
+      <p id="account-car-text"></p>
+      <div class="line" id="account-save"><label>Name <input id="account-car-name" maxlength="80" placeholder="e.g. My Golf"></label> <button id="save-car" class="primary">Save this car</button></div>
+    </div>
+    <div id="account-lists" hidden>
+      <h2>My cars</h2>
+      <p id="no-cars">No cars yet. Connect to a car, and save it here.</p>
+      <ul id="car-list"></ul>
+      <p>You can change the name of a car or delete it on the website.</p>
+      <h2>My scans</h2>
+      <p id="no-scans">You have not sent a scan yet. Make one on the tab Scan car.</p>
+      <ul id="scan-list"></ul>
     </div>
   </section>
   <section id="settings" hidden>
@@ -172,6 +207,7 @@
 
     <h2>About</h2>
     <div class="line">Version <span id="version"></span></div>
+    <div class="line"><button id="welcome-again">Show the introduction again</button></div>
     <div class="line"><button id="settings-reset">Reset settings</button></div>
     <p id="settings-note" role="status"></p>
     <p>Changes are saved right away. Bit rate, sample time and your chosen values are remembered from the last time. Listen only always starts on for a CAN adapter.</p>
@@ -212,10 +248,59 @@
     <button id="picker-ok" class="primary">Read selected</button>
   </div>
 </dialog>
+<dialog id="welcome" aria-labelledby="welcome-title">
+  <p id="welcome-step"></p>
+  <h2 id="welcome-title" tabindex="-1"></h2>
+  <div data-step="Welcome">
+    <p>This app shows what your car knows: live values, fault codes and all control units.</p>
+    <p><b>It only reads.</b> It cannot clear faults or change anything in the car.</p>
+    <p>In a few steps you are ready to go. You can skip everything and find it again under Settings.</p>
+  </div>
+  <div data-step="Choose your adapter" hidden>
+    <ol>
+      <li>Put the adapter in the OBD2 port of your car, usually under the steering wheel.</li>
+      <li>Bluetooth: pair it in Windows first. The PIN is often 1234 or 0000. <button id="welcome-bluetooth">Open Bluetooth settings</button></li>
+      <li>Choose it here:</li>
+    </ol>
+    <div id="welcome-sources" role="radiogroup" aria-label="Adapter"></div>
+    <div class="line"><button id="welcome-refresh">Look again</button></div>
+    <p>No adapter yet? A simulated car shows how everything works.</p>
+  </div>
+  <div data-step="Your account" hidden>
+    <div id="welcome-out">
+      <p>With an account you keep your cars and their history, also on another laptop. You can also send a scan, so that we can add support for your car.</p>
+      <p>You do not need one: you can skip this.</p>
+      <div class="line"><button id="welcome-login" class="primary">Log in…</button> <button id="welcome-register">Create an account…</button></div>
+    </div>
+    <div class="login-wait" hidden>
+      <p>Your browser opens a page. Log in there and check that it shows this code:</p>
+      <p class="login-code"></p>
+      <div class="line"><button class="login-again">Open the page again</button> <button class="login-cancel">Cancel</button></div>
+    </div>
+    <p id="welcome-in" hidden></p>
+    <p id="welcome-note" role="status"></p>
+  </div>
+  <div data-step="Connect to your car" hidden>
+    <p>Switch on the ignition, so that the dashboard is on. The engine may be off.</p>
+    <div class="line"><button id="welcome-connect" class="primary">Connect</button></div>
+    <p id="welcome-car" role="status"></p>
+    <div class="line" id="welcome-save" hidden><label>Name <input id="welcome-car-name" maxlength="80" placeholder="e.g. My Golf"></label> <button id="welcome-save-car" class="primary">Save this car</button></div>
+  </div>
+  <div data-step="Ready" hidden>
+    <ul>
+      <li><b>Car data</b>: live values, graphs and fault codes. Start with “Choose values…”.</li>
+      <li><b>Scan car</b>: makes a file that helps us to support your car better.</li>
+      <li><b>Account</b>: your cars and scans.</li>
+    </ul>
+    <p>Let a passenger look at the screen while you drive.</p>
+  </div>
+  <div class="bar"><button id="welcome-skip">Skip</button> <span class="gap"></span> <button id="welcome-back">Back</button> <button id="welcome-next" class="primary">Next</button></div>
+</dialog>
 <footer><span id="status" role="status">Ready</span><span class="gap"></span><span id="counts"></span></footer>
 <script src="app.js"></script>
 <script src="replay.js"></script>
 <script src="scan.js"></script>
+<script src="account.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

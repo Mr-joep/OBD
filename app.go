@@ -11,6 +11,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"canmon/internal/account"
 	"canmon/internal/adapter"
 	"canmon/internal/can"
 	"canmon/internal/monitor"
@@ -26,6 +27,9 @@ type App struct {
 	session int
 	dirMu   sync.Mutex
 	dir     string // for recordings; empty: the standard folder
+
+	accOnce sync.Once
+	acc     *account.Account // see theAccount
 
 	scanMu   sync.Mutex
 	scan     *scan.Scan         // nil until the first one
@@ -45,6 +49,7 @@ type connection struct {
 	mon     *monitor.Monitor // nil for an ELM327
 	link    obd.Link         // nil when requests are locked
 	reader  *obd.Reader      // nil when requests are locked
+	car     *obd.Car         // after Car has found it
 	rec     *recorder        // nil while playing a recording
 }
 
@@ -202,7 +207,14 @@ func (a *App) ask(do func(*connection) error) error {
 
 // Car finds out which car this is and which live values it offers.
 func (a *App) Car() (out obd.Car, err error) {
-	err = a.ask(func(c *connection) error { out, err = c.reader.Detect(); return err })
+	err = a.ask(func(c *connection) error {
+		if out, err = c.reader.Detect(); err == nil {
+			a.mu.Lock()
+			c.car = &out
+			a.mu.Unlock()
+		}
+		return err
+	})
 	return out, err
 }
 
@@ -227,7 +239,12 @@ func (a *App) ReadValues(ids []string) (out []obd.Reading, err error) {
 
 // Faults reads the faults of all control units.
 func (a *App) Faults() (out obd.FaultReport, err error) {
-	err = a.ask(func(c *connection) error { out, err = c.reader.Faults(a.progress); return err })
+	err = a.ask(func(c *connection) error {
+		if out, err = c.reader.Faults(a.progress); err == nil {
+			a.keepFaults(c.reader.VIN(), out)
+		}
+		return err
+	})
 	return out, err
 }
 
