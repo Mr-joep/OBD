@@ -36,6 +36,7 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 - Finds all control units that give standard data
 - Any car: standard live values and fault codes
 - Volkswagen Group: extra engine values, tested on a Golf 7 1.5 TSI
+- Peugeot, Citroën, DS and newer Opel (former PSA): extra engine values, such as boost, particulate filter and AdBlue, tested on an Opel Vivaro 2023 diesel
 - Honda hybrid: charge, voltage, current and the separate parts of the hybrid battery, tested on a Civic Hybrid 2008
 
 ### Car data

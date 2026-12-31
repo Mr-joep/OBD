@@ -68,7 +68,7 @@ var readable = func() map[uint16]bool {
 	for _, d := range identifiers {
 		m[d.did] = true
 	}
-	for _, list := range [][]Value{vagValues, hondaValues} {
+	for _, list := range [][]Value{vagValues, hondaValues, psaValues} {
 		for _, v := range list {
 			for _, p := range v.parts {
 				m[p.id] = true

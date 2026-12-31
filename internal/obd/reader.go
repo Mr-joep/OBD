@@ -44,6 +44,9 @@ func (r *Reader) known() ([]namedUnit, string) {
 
 // unit returns the address of a control unit by name.
 func (r *Reader) unit(name string) Unit {
+	if name == psaEngine {
+		return psaEngineUnit
+	}
 	units, _ := r.known()
 	for _, u := range units {
 		if u.name == name {
@@ -235,7 +238,9 @@ func (r *Reader) Read(ids []string) ([]Reading, error) {
 				continue
 			}
 			one, e := r.request(u, vs[0].mode, []part{p}, true)
-			if e != nil && !errors.As(e, &refused) {
+			// Some cars stay silent on what they do not know.
+			silent := errors.Is(e, ErrNoAnswer) && len(have) > 0
+			if e != nil && !errors.As(e, &refused) && !silent {
 				return nil, e
 			}
 			for id, d := range one {
@@ -265,7 +270,7 @@ func (r *Reader) Read(ids []string) ([]Reading, error) {
 // supported returns the standard PIDs that the car offers.
 func (r *Reader) supported() (map[uint16]bool, error) {
 	have := map[uint16]bool{}
-	for base := 0; base <= 0x60; base += 0x20 {
+	for base := 0; base <= 0xC0; base += 0x20 {
 		got, err := r.request(Unit{}, 0x01, []part{{uint16(base), 4}}, true)
 		var refused Refused
 		if base > 0 && errors.As(err, &refused) {
@@ -334,8 +339,8 @@ func (r *Reader) Detect() (Car, error) {
 			return Car{}, err
 		}
 	}
-	if c.VAG {
-		if err := r.detectVAG(&c); err != nil {
+	if list := map[bool][]Value{c.VAG: vagValues, c.PSA: psaValues}[true]; list != nil {
+		if err := r.detectList(&c, list); err != nil {
 			return Car{}, err
 		}
 	}
@@ -373,19 +378,21 @@ func (r *Reader) detectHonda(c *Car) error {
 	return nil
 }
 
-func (r *Reader) detectVAG(c *Car) error {
+// detectList offers the values of a list that the car really gives.
+func (r *Reader) detectList(c *Car, list []Value) error {
+	u := r.unit(list[0].in)
 	var all []part
-	for _, v := range vagValues {
+	for _, v := range list {
 		all = union(all, v.parts)
 	}
 	found := map[uint16][]byte{}
 	ask := func(ps []part) error {
-		got, err := r.request(Unit{}, 0x22, ps, false)
+		got, err := r.request(u, 0x22, ps, false)
 		var refused Refused
 		if errors.As(err, &refused) && refused.Code != 0x31 && len(ps) > 1 {
 			// This car wants one question at a time.
 			for _, p := range ps {
-				one, err := r.request(Unit{}, 0x22, []part{p}, false)
+				one, err := r.request(u, 0x22, []part{p}, false)
 				if err != nil && !errors.As(err, &refused) && !errors.Is(err, ErrNoAnswer) {
 					return err
 				}
@@ -419,7 +426,7 @@ func (r *Reader) detectVAG(c *Car) error {
 			return err
 		}
 	}
-	for _, v := range vagValues {
+	for _, v := range list {
 		if x := v.decode(found); !math.IsNaN(x) && x >= v.low && x <= v.high {
 			c.Values = append(c.Values, v)
 		}

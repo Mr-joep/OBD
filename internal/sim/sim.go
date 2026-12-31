@@ -130,6 +130,9 @@ func NewBus(listenOnly bool) *Bus {
 // NewCivicBus is a Honda Civic Hybrid, which uses 29-bit IDs.
 func NewCivicBus() *Bus { return newBus(civic, false) }
 
+// NewVivaroBus is an Opel Vivaro 2023 diesel.
+func NewVivaroBus() *Bus { return newBus(vivaro, false) }
+
 func newBus(kind func(car) network, listenOnly bool) *Bus {
 	c := car{time.Now()}
 	return &Bus{car: c, net: kind(c), listenOnly: listenOnly, replies: make(chan can.Frame, 256), flow: make(chan struct{}, 1), done: make(chan struct{})}
@@ -171,6 +174,9 @@ func (b *Bus) Send(f can.Frame) error {
 		return can.ErrListenOnly
 	}
 	units := b.net.reach(f.ID)
+	if f.Len > 0 && f.Data[0]>>4 == 3 {
+		units = b.net.units
+	}
 	if len(units) == 0 || f.Extended != b.net.extended() || f.Len == 0 {
 		return nil
 	}
@@ -286,6 +292,9 @@ func NewELM() *ELM { return &ELM{net: golf(car{time.Now()}), protocol: '0', echo
 
 // NewCivicELM is a Honda Civic Hybrid behind an ELM327.
 func NewCivicELM() *ELM { return &ELM{net: civic(car{time.Now()}), protocol: '0', echo: true} }
+
+// NewVivaroELM is an Opel Vivaro 2023 diesel behind an ELM327.
+func NewVivaroELM() *ELM { return &ELM{net: vivaro(car{time.Now()}), protocol: '0', echo: true} }
 
 // NewOldELM is a car from before CAN behind an ELM327.
 func NewOldELM() *ELM { return &ELM{net: old(car{time.Now()}), protocol: '0', echo: true} }

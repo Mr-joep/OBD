@@ -62,9 +62,10 @@ type Connection struct {
 }
 
 const (
-	simCAN   = "sim-can"
-	simELM   = "sim-elm"
-	simCivic = "sim-civic"
+	simCAN    = "sim-can"
+	simELM    = "sim-elm"
+	simCivic  = "sim-civic"
+	simVivaro = "sim-vivaro"
 )
 
 // canableIDs are USB IDs that are certainly slcan CAN adapters.
@@ -98,7 +99,8 @@ func List() ([]Info, error) {
 	out = append(out,
 		Info{simCAN, "Simulated car via SH-C31G", Candle},
 		Info{simELM, "Simulated car via ELM327", ELM327},
-		Info{simCivic, "Simulated Honda hybrid via ELM327", ELM327})
+		Info{simCivic, "Simulated Honda hybrid via ELM327", ELM327},
+		Info{simVivaro, "Simulated Opel diesel van via ELM327", ELM327})
 	return out, errors.Join(err1, err2, err3)
 }
 
@@ -125,7 +127,7 @@ func openELM(p io.ReadWriteCloser) (*Connection, error) {
 // Open opens a source by its Info ID.
 func Open(id string, bitrate int, listenOnly bool) (*Connection, error) {
 	kind, name, _ := strings.Cut(id, ":")
-	if (kind == simELM || kind == simCivic || strings.HasPrefix(kind, "elm-")) && listenOnly {
+	if (kind == simELM || kind == simCivic || kind == simVivaro || strings.HasPrefix(kind, "elm-")) && listenOnly {
 		return nil, errors.New("an ELM327 cannot listen only; it works by asking the car")
 	}
 	bus := func(k Kind, b can.Bus, err error) (*Connection, error) {
@@ -141,6 +143,8 @@ func Open(id string, bitrate int, listenOnly bool) (*Connection, error) {
 		return openELM(sim.NewELM())
 	case simCivic:
 		return openELM(sim.NewCivicELM())
+	case simVivaro:
+		return openELM(sim.NewVivaroELM())
 	case "candle":
 		b, err := can.OpenCandle(name, bitrate, listenOnly)
 		return bus(Candle, b, err)

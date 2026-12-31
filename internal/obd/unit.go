@@ -19,12 +19,29 @@ var everyone = map[bool]uint32{false: 0x7DF, true: 0x18DB33F1}
 // unitOf returns the control unit that sends with this ID.
 func unitOf(reply uint32, extended bool) (Unit, bool) {
 	switch {
+	case !extended && reply == psaEngineUnit.Reply:
+		return psaEngineUnit, true
 	case !extended && reply >= 0x7E8 && reply <= 0x7EF:
 		return Unit{reply - 8, reply, false}, true
 	case extended && reply&0xFFFFFF00 == 0x18DAF100:
 		return Unit{0x18DA00F1 | reply&0xFF<<8, reply, true}, true
 	}
 	return Unit{}, false
+}
+
+// broadcast is u for cars that ignore questions to one control unit: they are
+// asked with the address of everyone, and only the reply of u counts.
+func (u Unit) broadcast() Unit {
+	u.Request = everyone[u.Extended]
+	return u
+}
+
+// flow is the address for flow control. That never goes to everyone.
+func (u Unit) flow() uint32 {
+	if v, ok := unitOf(u.Reply, u.Extended); ok {
+		return v.Request
+	}
+	return u.Request
 }
 
 func (u Unit) String() string {
@@ -34,7 +51,7 @@ func (u Unit) String() string {
 	case u.Extended:
 		return fmt.Sprintf("Control unit %02X", u.Reply&0xFF)
 	}
-	return fmt.Sprintf("Control unit %03X", u.Request)
+	return fmt.Sprintf("Control unit %03X", u.flow())
 }
 
 // found is a control unit that answered the question which PIDs it has.
@@ -109,7 +126,7 @@ func nameUnit(maker, calibration string, u Unit, engine bool) string {
 	switch {
 	case engine:
 		return "Engine"
-	case u.Request == 0x7E1:
+	case !u.Extended && u.flow() == 0x7E1:
 		return "Gearbox" // by convention
 	}
 	return u.String()

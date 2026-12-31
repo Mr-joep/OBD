@@ -57,6 +57,14 @@ func trim(d []byte) float64    { return a(d)*100/128 - 100 }
 func lambda(d []byte) float64  { return ab(d) / 32768 }
 func kelvin(d []byte) float64  { return ab(d)/10 - 273.1 }
 
+// bit returns x if the first byte says that this value is there.
+func bit(d []byte, n int, x float64) float64 {
+	if d[0]>>n&1 == 0 {
+		return math.NaN()
+	}
+	return x
+}
+
 func knockRetard(d []byte) float64 { return float64(int8(d[0])) * 0.75 }
 func knockLevel(d []byte) float64  { return (ab(d)*65536 + ab(d[2:])) / 1000 }
 
@@ -139,6 +147,11 @@ var values = []Value{
 
 	std(0x5B, 1, "Hybrid battery charge", "%", hybrid, percent),
 
+	std(0x71, 6, "Turbo vane position A, requested", "%", turbo, func(d []byte) float64 { return bit(d, 0, percent(d[1:])) }),
+	std(0x85, 10, "AdBlue level", "%", diesel, func(d []byte) float64 { return bit(d, 2, percent(d[5:])) }),
+	std(0x9D, 4, "Fuel consumption by weight", "g/s", fuel, times(0.02, ab)),
+	std(0x4D, 2, "Time with warning light on", "min", other, ab),
+	std(0x4E, 2, "Time since faults cleared", "min", other, ab),
 	std(0x42, 2, "Control unit voltage", "V", other, times(0.001, ab)),
 	std(0x21, 2, "Distance with warning light on", "km", other, ab),
 	std(0x31, 2, "Distance since faults cleared", "km", other, ab),
@@ -215,7 +228,7 @@ var vagValues = []Value{
 }
 
 func find(id string) (Value, bool) {
-	for _, list := range [][]Value{values, vagValues, hondaValues} {
+	for _, list := range [][]Value{values, vagValues, hondaValues, psaValues} {
 		for _, v := range list {
 			if v.ID == id {
 				return v, true

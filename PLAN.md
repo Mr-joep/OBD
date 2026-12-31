@@ -122,6 +122,20 @@ Hybrid battery blocks in unit `01` (byte 0 is the first after the identifier):
 
 Drive of 2026-12-31: at +20 A for about a second, parts 5, 9 and 8 fell to 11.7, 12.1 and 12.3 V while the best stayed at 14.6 V. Six seconds later the car corrected the charge from 74% to 25%.
 
+## Third car: Opel Vivaro 2023 diesel
+
+Measured on 2026-12-31 with the ELM327, read-only. Engine idling, not driven yet.
+
+- CAN, 500 kbit/s, 11-bit. Standard questions only work when sent to everyone (`7DF`); at `7E0` the engine stays silent
+- PSA's own values: service 22 at `6A8`, reply at `688`, in the normal session, 3 per request. The ELM327 needs flow control by hand: `ATFCSH6A8`, `ATFCSD300000`, `ATFCSM1`
+- Switching between standard and PSA values costs about 220 ms, so choose one kind for the highest speed
+- The public list is wrong about `D446` for this engine: divide by 5, not 10 (compared with PID 23)
+
+- [x] Cars that ignore questions to one control unit
+- [x] PSA values: turbo, oil, exhaust temperatures, injectors, particulate filter, AdBlue, battery
+- [ ] Test while driving: boost, rail pressure and particulate filter
+- [ ] Faults of the other PSA control units (`6A9`, `6B4` and so on), with PSA's own requests
+
 ## Every car with an OBD2 port
 
 Standard values and fault codes need no work per car. What is still missing:

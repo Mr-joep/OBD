@@ -26,6 +26,7 @@ type ELM struct {
 
 	units    []Unit // empty until they are found
 	current  Unit   // to which the adapter now sends
+	ownFlow  bool   // flow control is set by hand
 	legacy   bool   // an older protocol than CAN
 	searched time.Time
 }
@@ -202,6 +203,20 @@ func (e *ELM) use(u Unit) error {
 	if u.Extended {
 		header, filter = fmt.Sprintf("ATSH%06X", u.Request&0xFFFFFF), fmt.Sprintf("ATCRA%08X", u.Reply)
 	}
+	// The ELM327 only knows by itself where flow control goes if the reply
+	// comes 8 higher than the request.
+	if own := u == psaEngineUnit; own != e.ownFlow {
+		cmds := []string{"ATFCSM0"}
+		if own {
+			cmds = []string{fmt.Sprintf("ATFCSH%03X", u.flow()), "ATFCSD300000", "ATFCSM1"}
+		}
+		for _, c := range cmds {
+			if err := e.must(c); err != nil {
+				return err
+			}
+		}
+		e.ownFlow = own
+	}
 	if err := e.must(header); err != nil {
 		return err
 	}
@@ -321,8 +336,24 @@ func (e *ELM) hello(protocol byte) (bool, error) {
 			}
 		}
 	}
-	e.units = engineFirst(fs)
-	return len(e.units) > 0, nil
+	units := engineFirst(fs)
+	if len(units) == 0 {
+		return false, nil
+	}
+	// Some cars only react to questions for everyone.
+	if err := e.use(units[0]); err != nil {
+		return false, err
+	}
+	if lines, err = e.command("0100", 3*time.Second); err != nil {
+		return false, err
+	}
+	if msgs, _ := parseELM(lines); len(msgs) == 0 {
+		for i := range units {
+			units[i] = units[i].broadcast()
+		}
+	}
+	e.units = units
+	return true, nil
 }
 
 // parseHello reads a line with header, such as 7E8064100BE3FA813.

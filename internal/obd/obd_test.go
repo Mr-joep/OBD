@@ -261,3 +261,57 @@ func TestOldCar(t *testing.T) {
 		t.Errorf("%+v %v", fs, err)
 	}
 }
+
+// The Opel only reacts to questions for everyone, and has a second address.
+func TestVivaro(t *testing.T) {
+	bus := func(t *testing.T) obd.Link {
+		var m *monitor.Monitor
+		l := obd.NewCANLink(func(f can.Frame) error { return m.Send(f) })
+		m = monitor.Start(sim.NewVivaroBus(), nil, l.Deliver, func(monitor.Batch) {}, func(error) {})
+		t.Cleanup(func() { l.Close(); m.Stop() })
+		return l
+	}
+	elm := func(t *testing.T) obd.Link {
+		l, err := obd.NewELM(sim.NewVivaroELM())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		return l
+	}
+	for name, link := range map[string]func(*testing.T) obd.Link{"can": bus, "elm": elm} {
+		t.Run(name, func(t *testing.T) {
+			r := obd.NewReader(link(t))
+			car, err := r.Detect()
+			if err != nil || car.Maker != "Opel" || car.Model != "Vivaro" || !car.PSA || car.ECU != "9697785380" || len(car.Units) != 1 {
+				t.Fatalf("%+v %v", car, err)
+			}
+			var ids []string
+			for _, v := range car.Values {
+				ids = append(ids, v.ID)
+			}
+			got := map[string]float64{}
+			for _, g := range r.Groups(ids) {
+				rs, err := r.Read(g)
+				if err != nil {
+					t.Fatalf("%q %v", g, err)
+				}
+				for _, x := range rs {
+					if x.Error != "" {
+						t.Errorf("%s: %s", x.Name, x.Error)
+					}
+					got[x.ID] = x.Value
+				}
+			}
+			for id, want := range map[string]float64{"01:05": 46, "01:85": 85.098, "22:D415": 47.26, "22:D446": 244.8, "psa:boost": -0.005,
+				"22:D558": 16.2, "22:D497": 0.896, "22:D49C": 10000, "22:D4E3": -19.25, "22:D547": 0.954} {
+				if d := got[id] - want; d > 0.001 || d < -0.001 {
+					t.Errorf("%s = %v, want %v", id, got[id], want)
+				}
+			}
+			if fs, err := r.Faults(); err != nil || len(fs) != 0 {
+				t.Errorf("%v %v", fs, err)
+			}
+		})
+	}
+}

@@ -331,7 +331,11 @@ function stopPolling() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const show = (v, unit) => (Number.isInteger(v) ? String(v) : v.toFixed(unit === "λ" ? 3 : unit === "V" || unit === "bar" ? 2 : 1));
+const show = (v, unit) => {
+  if (Number.isInteger(v)) return String(v);
+  const text = v.toFixed(unit === "λ" || unit === "×" ? 3 : unit === "V" || unit === "bar" ? 2 : 1);
+  return Number(text) === 0 ? text.replace("-", "") : text; // no "-0.00"
+};
 
 // Settings that survive a restart. Listen only is left out on purpose: it
 // always starts in the safe position.
@@ -400,7 +404,7 @@ function removeValue(id) {
   carStatus("No values left. Press Choose values… to pick some.");
 }
 
-const GROUPS = ["Engine", "Ignition and knock", "Turbo and air", "Oil", "Temperatures", "Fuel and exhaust", "Misfires and early ignition", "Hybrid battery", "Throttle and pedal", "Other"];
+const GROUPS = ["Engine", "Ignition and knock", "Turbo and air", "Oil", "Temperatures", "Fuel and exhaust", "Misfires and early ignition", "Hybrid battery", "Diesel exhaust and AdBlue", "Battery and vehicle", "Throttle and pedal", "Other"];
 
 async function openPicker() {
   const s = session;

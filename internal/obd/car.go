@@ -4,15 +4,16 @@ import "strings"
 
 // Car is what the app found out about the car.
 type Car struct {
-	Maker    string  `json:"maker"`
-	Model    string  `json:"model"`
-	Year     int     `json:"year"` // model year, 0 if unknown
-	Engine   string  `json:"engine"`
-	ECU      string  `json:"ecu"`
-	Software string  `json:"software"`
-	VAG      bool    `json:"vag"`
-	Checked  bool    `json:"checked"`  // maker values were tested on this control unit
-	Grouping bool    `json:"grouping"` // several values per request
+	Maker    string   `json:"maker"`
+	Model    string   `json:"model"`
+	Year     int      `json:"year"` // model year, 0 if unknown
+	Engine   string   `json:"engine"`
+	ECU      string   `json:"ecu"`
+	Software string   `json:"software"`
+	VAG      bool     `json:"vag"`
+	PSA      bool     `json:"psa"`
+	Checked  bool     `json:"checked"`  // maker values were tested on this control unit
+	Grouping bool     `json:"grouping"` // several values per request
 	Note     string   `json:"note"`     // a warning about the maker values
 	Units    []string `json:"units"`    // all control units
 	Values   []Value  `json:"values"`
@@ -23,7 +24,8 @@ var checkedHardware = map[string]bool{"05E907309": true}
 
 type maker struct {
 	name string
-	vag  bool
+	vag  bool // Volkswagen Group
+	psa  bool // the former PSA group
 }
 
 // makers are the first characters of a VIN.
@@ -36,11 +38,9 @@ var makers = func() map[string]maker {
 		"Mercedes-Benz": "WDD WDB WDC W1K W1N W1V WDF 4JG",
 		"Smart":         "WME",
 		"Ford":          "WF0 1FA 1FM 1FT 3FA NM0",
-		"Opel":          "W0L W0V VXK",
+		"Opel":          "W0L",
 		"Renault":       "VF1 VF2",
 		"Dacia":         "UU1",
-		"Peugeot":       "VF3 VR3",
-		"Citroën":       "VF7 VR7",
 		"Fiat":          "ZFA",
 		"Alfa Romeo":    "ZAR",
 		"Volvo":         "YV1 YV4 LYV",
@@ -60,7 +60,7 @@ var makers = func() map[string]maker {
 		"Jeep":          "1C4 1J4 1J8",
 	} {
 		for _, start := range strings.Fields(starts) {
-			m[start] = maker{name, false}
+			m[start] = maker{name: name}
 		}
 	}
 	for name, starts := range map[string]string{
@@ -70,7 +70,18 @@ var makers = func() map[string]maker {
 		"SEAT / Cupra": "VSS",
 	} {
 		for _, start := range strings.Fields(starts) {
-			m[start] = maker{name, true}
+			m[start] = maker{name: name, vag: true}
+		}
+	}
+	for name, starts := range map[string]string{
+		"Opel":          "VXE VXK W0V",
+		"Peugeot":       "VF3 VR3",
+		"Citroën":       "VF7 VR7",
+		"DS":            "VR1",
+		"Toyota ProAce": "YAR",
+	} {
+		for _, start := range strings.Fields(starts) {
+			m[start] = maker{name: name, psa: true}
 		}
 	}
 	return m
@@ -107,7 +118,10 @@ func describeCar(items []Item) Car {
 		return c
 	}
 	m, _ := makerOf(vin)
-	c.Maker, c.VAG = m.name, m.vag
+	c.Maker, c.VAG, c.PSA = m.name, m.vag, m.psa
+	if vin[:4] == "VXEV" || vin[:4] == "W0VV" {
+		c.Model = "Vivaro"
+	}
 	if c.Maker == "Honda" {
 		if vin[3:6] == "FD3" {
 			c.Model = "Civic Hybrid"
@@ -132,6 +146,11 @@ func modelYear(code byte) int {
 func (c Car) note(units []namedUnit) string {
 	for _, v := range c.Values {
 		switch {
+		case v.in == psaEngine:
+			if strings.HasPrefix(units[0].calibration, "9697785380") {
+				return "The PSA values were only tested on this engine at idle, not while driving yet."
+			}
+			return "The PSA values were only tested on an Opel Vivaro 2023 diesel. Compare them with another tool before you rely on them."
 		case v.mode == 0x22 && c.VAG && !c.Checked:
 			return "The VAG values were not tested on this engine control unit. Compare them with another tool before you rely on them."
 		case v.in == hybridUnit:

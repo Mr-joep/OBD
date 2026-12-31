@@ -103,6 +103,19 @@ func (l *CANLink) find() error {
 		}
 		if len(fs) > 0 {
 			l.units = engineFirst(fs)
+			// Some cars only react to questions for everyone.
+			l.drop()
+			e := l.units[0]
+			if err := l.transmit(e.Request, extended, 2, 0x01, 0x00); err != nil {
+				return err
+			}
+			if _, err := l.from(e, time.Now().Add(findWait)); err == ErrNoAnswer {
+				for i := range l.units {
+					l.units[i] = l.units[i].broadcast()
+				}
+			} else if err != nil {
+				return err
+			}
 			return nil
 		}
 	}
@@ -192,7 +205,7 @@ func (l *CANLink) message(u Unit, req []byte, deadline time.Time) ([]byte, error
 			if final, _ := match(req, msg); !final || n <= len(msg) {
 				continue
 			}
-			if err := l.transmit(u.Request, u.Extended, 0x30, 0, 0); err != nil { // send everything
+			if err := l.transmit(u.flow(), u.Extended, 0x30, 0, 0); err != nil { // send everything
 				return nil, err
 			}
 			for seq := byte(1); len(msg) < n; seq++ {

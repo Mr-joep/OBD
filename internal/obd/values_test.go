@@ -10,7 +10,7 @@ import (
 
 func TestTables(t *testing.T) {
 	seen := map[string]bool{}
-	for _, v := range append(append(append([]Value{}, values...), vagValues...), hondaValues...) {
+	for _, v := range append(append(append([]Value{}, values...), vagValues...), append(append([]Value{}, hondaValues...), psaValues...)...) {
 		n := 0
 		for _, p := range v.parts {
 			n += p.size
@@ -119,5 +119,15 @@ func TestDescribe(t *testing.T) {
 		if got := describe("", code); got != want {
 			t.Errorf("%s: %q", code, got)
 		}
+	}
+}
+
+// A car that stays silent on one value must not lose the others.
+func TestSilentValue(t *testing.T) {
+	r := NewReader(elmLines{"010C05": "410C0BB8", "0105": "NODATA"})
+	r.pids = maxPIDs
+	got, err := r.Read([]string{"01:0C", "01:05"})
+	if err != nil || got[0].Value != 750 || got[1].Error == "" {
+		t.Errorf("%+v %v", got, err)
 	}
 }
