@@ -23,7 +23,7 @@ The app can only read. It has no function to clear faults, change settings or fl
 
 ELM327 adapters with Wi-Fi or Bluetooth LE ("BLE", "for iPhone") are not supported.
 
-No adapter yet? Choose one of the simulated cars.
+No adapter yet? Turn on **Settings → Developer mode** and choose one of the simulated cars.
 
 ## Connecting
 

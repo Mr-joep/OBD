@@ -18,7 +18,8 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 - CAN adapters with `candleLight` firmware, such as the SH-C31G
 - CAN adapters with `slcan` firmware, with a warning about Listen only
 - ELM327 with classic Bluetooth or USB
-- Simulated car, as a CAN adapter or as an ELM327
+- Bluetooth devices without the name of a reader, such as headphones, are listed apart and never chosen by themselves
+- Simulated cars, as a CAN adapter or as an ELM327. Hidden until **Developer mode** is on in Settings
 
 ### Raw CAN traffic
 

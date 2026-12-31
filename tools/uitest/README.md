@@ -5,7 +5,8 @@ Windows UI Automation from PowerShell. HTML ids are the automation ids.
 1. Build a copy under another name, so your own settings stay untouched:
    `go build -tags desktop,production -ldflags "-s -w -H windowsgui" -o CANMonitorTest.exe .`
 2. Start it, and optionally set `UITEST_PID` (which program) and `UITEST_SHOTS` (folder for screenshots, normally the temporary folder).
-3. Run a script:
+3. Turn on **Settings → Developer mode** once; without it the simulated cars are not in the list.
+4. Run a script:
 
 | Script | What it does |
 |---|---|

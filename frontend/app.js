@@ -18,7 +18,8 @@ let playingLog = false;
 let trace = [];
 let ids = new Map();
 let dirty = false;
-let sources = [];
+let sources = []; // what the list offers
+let found = []; // the same, always with the simulated cars
 let rights = null; // of the running session
 let replay = null; // saved live values on screen, see replay.js
 let polling = 0; // changes to stop the current polling loop
@@ -46,7 +47,8 @@ function controls() {
   const free = !running && !busy && !retry;
   $("start").textContent = retry ? "Stop trying" : running ? "Disconnect" : "Connect";
   $("start").classList.toggle("running", running || !!retry);
-  $("start").disabled = busy && !retry;
+  $("start").disabled = !retry && (busy || (!running && !selected()));
+  lock("set-devMode", !free, "Disconnect first.");
   for (const id of ["source", "refresh", "open", "speed"]) $(id).disabled = !free;
   $("bitrate").disabled = $("listen").disabled = !free || elm;
   if (elm && free) $("listen").checked = false;
@@ -72,7 +74,9 @@ function controls() {
   showRecTime();
 
   $("hint").hidden = running && !rights.requests;
-  $("hint").textContent = elm
+  $("hint").textContent = !running && !selected()
+    ? "No adapter found. Plug it in, or pair it in the Bluetooth settings of Windows, and press Refresh." + (sources.length ? " Does it have an unusual name? Then choose it under Other Bluetooth devices." : "")
+    : elm
     ? "ELM327: live values, fault codes and ECU info. Raw traffic is locked; that needs an SH-C31G."
     : now.requests
       ? "The app may ask the engine for data, using a fixed read-only list. It cannot change anything in the car."
@@ -713,17 +717,45 @@ async function showList(id, text, call, cells, none) {
 }
 
 async function refresh() {
-  const old = $("source").value || recall("source", "");
   try {
-    sources = await api().Sources();
+    found = await api().Sources();
   } catch (err) {
     status(String(err), true);
-    sources = [];
+    found = [];
   }
-  $("source").replaceChildren(...sources.map((s) => new Option(s.name, s.id)));
+  showSources();
+}
+
+const simulated = (id) => id.startsWith("sim-");
+
+// Headphones and phones also have a Bluetooth port. Whatever does not have the
+// name of a reader is listed apart, and never chosen by itself.
+const readerName = /obd|elm|v-?link|vgate|i-?car|viecar|veepeak|konnwei|carista|scan/i;
+const looksLikeReader = (s) => readerName.test(s.name.split("(")[0]);
+const isOther = (s) => s.id.startsWith("elm-bt:") && !looksLikeReader(s);
+const shownName = (s) => (isOther(s) ? s.name.replace("ELM327, ", "") : s.name);
+
+// sourceOptions makes the options of a list; make turns a source into one.
+function sourceOptions(make) {
+  const others = sources.filter(isOther), out = sources.filter((s) => !isOther(s)).map(make);
+  if (others.length) {
+    const group = document.createElement("optgroup");
+    group.label = "Other Bluetooth devices";
+    group.append(...others.map(make));
+    out.push(group);
+  }
+  return out;
+}
+
+// showSources fills the list. Simulated cars are only for developers.
+function showSources() {
+  const old = $("source").value || recall("source", "");
+  sources = found.filter((s) => settings.devMode || !simulated(s.id));
+  $("source").replaceChildren(...sourceOptions((s) => new Option(shownName(s), s.id)));
+  if (sources.every(isOther)) $("source").prepend(new Option("No adapter found", "", true, true));
   if (sources.some((s) => s.id === old)) $("source").value = old;
-  else { // more likely than headphones, which also have a Bluetooth port
-    const likely = sources.find((s) => /obd|elm|v-?link|vgate/i.test(s.name.split("(")[0]));
+  else {
+    const likely = sources.find((s) => !simulated(s.id) && looksLikeReader(s));
     if (likely) $("source").value = likely.id;
   }
   sourceChanged();

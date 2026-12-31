@@ -228,14 +228,23 @@ function showWelcome() {
 
 function welcomeSources() {
   const chosen = $("source").value;
-  $("welcome-sources").replaceChildren(...sources.map((s) => {
+  const choice = (s) => {
     const label = document.createElement("label"), radio = document.createElement("input");
     label.className = "check";
     Object.assign(radio, { type: "radio", name: "welcome-source", value: s.id, checked: s.id === chosen, disabled: running });
     radio.onchange = () => { $("source").value = s.id; $("source").onchange(); };
-    label.append(radio, ` ${s.name}`);
+    label.append(radio, ` ${shownName(s)}`);
     return label;
-  }));
+  };
+  const readers = sources.filter((s) => !isOther(s)), others = sources.filter(isOther);
+  $("welcome-sources").replaceChildren(...readers.map(choice));
+  if (!readers.length) $("welcome-sources").append("No adapter found yet. Do step 1 and 2, then press “Look again”.");
+  if (!others.length) return;
+  const more = document.createElement("details"), title = document.createElement("summary");
+  title.textContent = "Other Bluetooth devices";
+  more.open = others.some((s) => s.id === chosen);
+  more.append(title, ...others.map(choice));
+  $("welcome-sources").append(more);
 }
 
 function welcomeCar() {

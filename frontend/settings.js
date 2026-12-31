@@ -14,6 +14,7 @@ const DEFAULTS = {
   awake: true,
   graphSeconds: 60,
   textSize: 100, // %
+  devMode: false, // offer the simulated cars
 };
 let settings = { ...DEFAULTS, ...recall("settings", {}) };
 
@@ -40,6 +41,12 @@ for (const key of ["language", "reconnect", "graphSeconds", "textSize"]) {
 for (const key of ["autoConnect", "autoLive", "autoRecord", "awake"]) {
   $("set-" + key).onchange = (e) => set(key, e.target.checked);
 }
+$("set-devMode").onchange = (e) => {
+  if (!e.target.checked && simulated(settings.device)) Object.assign(settings, { device: "last", deviceName: "" });
+  set("devMode", e.target.checked);
+  showSources();
+  showSettings();
+};
 $("set-device").onchange = (e) => {
   settings.deviceName = e.target.selectedOptions[0].dataset.name ?? "";
   set("device", e.target.value);
@@ -47,13 +54,13 @@ $("set-device").onchange = (e) => {
 
 function showSettings() {
   for (const key of ["language", "reconnect", "graphSeconds", "textSize"]) $("set-" + key).value = settings[key];
-  for (const key of ["autoConnect", "autoLive", "autoRecord", "awake"]) $("set-" + key).checked = settings[key];
+  for (const key of ["autoConnect", "autoLive", "autoRecord", "awake", "devMode"]) $("set-" + key).checked = settings[key];
   const option = (id, name, text = name) => {
     const o = new Option(text, id);
     o.dataset.name = name;
     return o;
   };
-  const list = [option("last", "", "The one used last"), ...sources.map((s) => option(s.id, s.name))];
+  const list = [option("last", "", "The one used last"), ...sourceOptions((s) => option(s.id, shownName(s)))];
   if (settings.device !== "last" && !sources.some((s) => s.id === settings.device))
     list.push(option(settings.device, settings.deviceName, `${settings.deviceName || settings.device} (not found now)`));
   $("set-device").replaceChildren(...list);
@@ -98,9 +105,11 @@ $("settings-reset").onclick = () => {
     return;
   }
   disarmReset();
-  settings = { ...DEFAULTS };
+  const connected = $("set-devMode").disabled; // then the list has to stay as it is
+  settings = { ...DEFAULTS, devMode: connected && settings.devMode };
   remember("settings", settings);
   applySettings();
+  if (!connected) showSources();
   showSettings();
   useFolder("");
   settingsNote("All settings on this page are back to the standard. Your chosen live values are kept.");
