@@ -213,15 +213,15 @@ func (a *App) ReadValues(ids []string) (out []obd.Reading, err error) {
 	return out, err
 }
 
-// Faults reads the fault codes of the engine.
+// Faults reads the fault codes of all control units.
 func (a *App) Faults() (out []obd.Fault, err error) {
-	err = a.ask(func(c *connection) error { out, err = obd.Faults(c.link); return err })
+	err = a.ask(func(c *connection) error { out, err = c.reader.Faults(); return err })
 	return out, err
 }
 
 // Identify reads who the engine control unit is.
 func (a *App) Identify() (out []obd.Item, err error) {
-	err = a.ask(func(c *connection) error { out, err = obd.Identify(c.link); return err })
+	err = a.ask(func(c *connection) error { out, err = c.reader.Identify(); return err })
 	return out, err
 }
 

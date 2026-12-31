@@ -1,6 +1,7 @@
 package obd
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -9,17 +10,20 @@ import (
 )
 
 const (
-	requestID = 0x7E0 // engine control unit
-	replyID   = 0x7E8
-	padding   = 0x55
-	maxWait   = 5 * time.Second // including "please wait" replies
+	padding  = 0x55
+	maxWait  = 5 * time.Second        // including "please wait" replies
+	findWait = 250 * time.Millisecond // for all control units to say hello
 )
 
-// CANLink talks to the control unit through a CAN adapter (ISO 15765-2).
+// defaultEngine is used as long as no control unit has answered.
+var defaultEngine = Unit{0x7E0, 0x7E8, false}
+
+// CANLink talks to control units through a CAN adapter (ISO 15765-2).
 type CANLink struct {
 	send    func(can.Frame) error
 	timeout time.Duration
 	mu      sync.Mutex // one request at a time
+	units   []Unit     // empty until they are found
 	frames  chan can.Frame
 	done    chan struct{}
 	once    sync.Once
@@ -32,7 +36,7 @@ func NewCANLink(send func(can.Frame) error) *CANLink {
 
 // Deliver takes a received frame. It never blocks.
 func (l *CANLink) Deliver(f can.Frame) {
-	if f.ID != replyID || f.Extended || f.Remote || f.Len == 0 {
+	if _, ok := unitOf(f.ID, f.Extended); !ok || f.Remote || f.Len == 0 {
 		return
 	}
 	select {
@@ -46,8 +50,8 @@ func (l *CANLink) Close() error {
 	return nil
 }
 
-func (l *CANLink) transmit(b ...byte) error {
-	f := can.Frame{ID: requestID, Len: 8}
+func (l *CANLink) transmit(id uint32, extended bool, b ...byte) error {
+	f := can.Frame{ID: id, Extended: extended, Len: 8}
 	for i := range f.Data {
 		f.Data[i] = padding
 	}
@@ -55,33 +59,93 @@ func (l *CANLink) transmit(b ...byte) error {
 	return l.send(f)
 }
 
-func (l *CANLink) receive(deadline time.Time) ([]byte, error) {
-	wait := min(l.timeout, time.Until(deadline))
+func (l *CANLink) receive(wait time.Duration) (can.Frame, error) {
 	select {
 	case f := <-l.frames:
-		return append([]byte(nil), f.Bytes()...), nil
+		return f, nil
 	case <-l.done:
-		return nil, can.ErrClosed
+		return can.Frame{}, can.ErrClosed
 	case <-time.After(wait):
-		return nil, ErrNoAnswer
+		return can.Frame{}, ErrNoAnswer
 	}
 }
 
-func (l *CANLink) Request(req []byte) ([]byte, error) {
+func (l *CANLink) drop() { // late replies to an earlier request
+	for len(l.frames) > 0 {
+		<-l.frames
+	}
+}
+
+// find asks everyone which standard values they have, first with 11-bit and
+// then with 29-bit IDs.
+func (l *CANLink) find() error {
+	for _, extended := range []bool{false, true} {
+		l.drop()
+		if err := l.transmit(everyone[extended], extended, 2, 0x01, 0x00); err != nil {
+			return err
+		}
+		var fs []found
+		for end := time.Now().Add(findWait); ; {
+			f, err := l.receive(time.Until(end))
+			if err == ErrNoAnswer {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			b := f.Bytes()
+			u, _ := unitOf(f.ID, f.Extended)
+			if n := int(b[0]); n > 0 && n < len(b) {
+				if x, ok := newFound(u, b[1:1+n]); ok {
+					fs = append(fs, x)
+				}
+			}
+		}
+		if len(fs) > 0 {
+			l.units = engineFirst(fs)
+			return nil
+		}
+	}
+	return ErrNoAnswer
+}
+
+func (l *CANLink) Units() ([]Unit, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.units) == 0 {
+		if err := l.find(); err != nil {
+			return nil, err
+		}
+	}
+	return l.units, nil
+}
+
+func (l *CANLink) Request(req []byte) ([]byte, error) { return l.RequestTo(Unit{}, req, 0) }
+
+func (l *CANLink) RequestTo(u Unit, req []byte, _ int) ([]byte, error) {
 	if !Allowed(req) {
 		return nil, ErrNotAllowed
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for len(l.frames) > 0 { // late replies to an earlier request
-		<-l.frames
+	if len(l.units) == 0 {
+		if err := l.find(); err != nil && err != ErrNoAnswer {
+			return nil, err
+		}
 	}
-	if err := l.transmit(append([]byte{byte(len(req))}, req...)...); err != nil {
+	if u == (Unit{}) {
+		u = defaultEngine
+		if len(l.units) > 0 {
+			u = l.units[0]
+		}
+	}
+	l.drop()
+	if err := l.transmit(u.Request, u.Extended, append([]byte{byte(len(req))}, req...)...); err != nil {
 		return nil, err
 	}
 	deadline := time.Now().Add(maxWait)
 	for {
-		msg, err := l.message(req, deadline)
+		msg, err := l.message(u, req, deadline)
 		if err != nil {
 			return nil, err
 		}
@@ -91,10 +155,23 @@ func (l *CANLink) Request(req []byte) ([]byte, error) {
 	}
 }
 
+// from receives the next frame of one control unit.
+func (l *CANLink) from(u Unit, deadline time.Time) ([]byte, error) {
+	for end := time.Now().Add(min(l.timeout, time.Until(deadline))); ; {
+		f, err := l.receive(time.Until(end))
+		if err != nil {
+			return nil, err
+		}
+		if f.ID == u.Reply && f.Extended == u.Extended {
+			return append([]byte(nil), f.Bytes()...), nil
+		}
+	}
+}
+
 // message receives one complete message.
-func (l *CANLink) message(req []byte, deadline time.Time) ([]byte, error) {
+func (l *CANLink) message(u Unit, req []byte, deadline time.Time) ([]byte, error) {
 	for {
-		b, err := l.receive(deadline)
+		b, err := l.from(u, deadline)
 		if err != nil {
 			return nil, err
 		}
@@ -115,11 +192,14 @@ func (l *CANLink) message(req []byte, deadline time.Time) ([]byte, error) {
 			if final, _ := match(req, msg); !final || n <= len(msg) {
 				continue
 			}
-			if err := l.transmit(0x30, 0, 0); err != nil { // send everything
+			if err := l.transmit(u.Request, u.Extended, 0x30, 0, 0); err != nil { // send everything
 				return nil, err
 			}
 			for seq := byte(1); len(msg) < n; seq++ {
-				b, err := l.receive(deadline)
+				b, err := l.from(u, deadline)
+				if errors.Is(err, ErrNoAnswer) {
+					return nil, fmt.Errorf("part of the reply is missing")
+				}
 				if err != nil {
 					return nil, err
 				}

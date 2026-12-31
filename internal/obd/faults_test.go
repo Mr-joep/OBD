@@ -19,8 +19,8 @@ func (scripted) Close() error { return nil }
 
 // The real car does not answer mode 0A at all.
 func TestFaultsWithoutPermanentCodes(t *testing.T) {
-	fs, err := Faults(scripted{0x03: "43010300", 0x07: "4700", 0x0A: "NO DATA"})
-	if err != nil || len(fs) != 1 || fs[0] != (Fault{"P0300", "Stored", "Misfires in several cylinders"}) {
+	fs, err := faultsNow(scripted{0x03: "43010300", 0x07: "4700", 0x0A: "NO DATA"})
+	if err != nil || len(fs) != 1 || fs[0] != (Fault{"Engine", "P0300", "Stored", "Misfires in several cylinders"}) {
 		t.Errorf("%v %v", fs, err)
 	}
 	// Silence on the other modes must not look like "no faults".
@@ -28,8 +28,10 @@ func TestFaultsWithoutPermanentCodes(t *testing.T) {
 		{0x03: "NO DATA", 0x07: "4700", 0x0A: "4A00"},
 		{0x03: "4300", 0x07: "NO DATA", 0x0A: "4A00"},
 	} {
-		if fs, err := Faults(s); !errors.Is(err, ErrNoAnswer) {
+		if fs, err := faultsNow(s); !errors.Is(err, ErrNoAnswer) {
 			t.Errorf("%v %v", fs, err)
 		}
 	}
 }
+
+func faultsNow(l Link) ([]Fault, error) { return NewReader(l).Faults() }

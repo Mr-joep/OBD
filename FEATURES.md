@@ -30,7 +30,15 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 - Saving to a `.log` file
 - Playing a recording on screen at 1×, 2×, 10× or 100×
 
-### Car data (engine only)
+### Cars
+
+- Finds the protocol by itself: CAN with 11-bit or 29-bit IDs, and with an ELM327 also the older ones (those only tested with the simulator)
+- Finds all control units that give standard data
+- Any car: standard live values and fault codes
+- Volkswagen Group: extra engine values, tested on a Golf 7 1.5 TSI
+- Honda hybrid: charge, voltage, current and the separate parts of the hybrid battery, tested on a Civic Hybrid 2008
+
+### Car data
 
 - **Car check** after connecting: make, model, year, engine and control unit, and which values it supports
 - **Pick menu** with only the values that this car offers, by group, with search. The choice is remembered. A × behind each value removes it without opening the menu
@@ -40,7 +48,7 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 - **Groups:** up to 6 standard or 3 VAG values per request, measured at the same moment
 - **Sample time:** as fast as possible, or fixed from 0.1 to 5 seconds. The real sample time is shown per value
 - **Graphs** of the last 60 seconds, one per value
-- **Fault codes:** stored, pending and permanent, with a description for common codes
+- **Fault codes:** stored, pending and permanent, from every control unit, with a description for common codes
 - **ECU info:** VIN, part number, software version, hardware number, hardware version, system name and calibration ID
 - Start, pause and stop a recording at any moment while connected
 - Saving live values to a `.csv` file, and playing it back with the same table and graphs, with a timeline to jump, select a block and zoom in

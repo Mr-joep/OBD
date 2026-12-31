@@ -355,11 +355,10 @@ async function detect() {
   carStatus(offered.length ? "" : "This car offers none of the known values.");
   const name = [found.maker, found.model].filter(Boolean).join(" ") || "Unknown car";
   $("car-info").textContent = [name, found.year || "", found.engine && `engine ${found.engine}`, found.ecu && `ECU ${found.ecu}`,
-    found.software && `software ${found.software}`, `${offered.length} live values`, found.grouping ? "" : "no grouping"].filter(Boolean).join(" · ");
+    found.software && `software ${found.software}`, `${offered.length} live values`, found.units?.length > 1 && `${found.units.length} control units`, found.grouping ? "" : "no grouping"].filter(Boolean).join(" · ");
   $("car-info").hidden = false;
-  const maker = offered.some((v) => v.id === "boost" || v.id.startsWith("22:"));
-  $("car-note").hidden = !maker || found.checked;
-  $("car-note").textContent = "The VAG values were not tested on this engine control unit. Compare them with another tool before you rely on them.";
+  $("car-note").hidden = !found.note;
+  $("car-note").textContent = found.note;
   return offered;
 }
 
@@ -401,7 +400,7 @@ function removeValue(id) {
   carStatus("No values left. Press Choose values… to pick some.");
 }
 
-const GROUPS = ["Engine", "Ignition and knock", "Turbo and air", "Oil", "Temperatures", "Fuel and exhaust", "Misfires and early ignition", "Throttle and pedal", "Other"];
+const GROUPS = ["Engine", "Ignition and knock", "Turbo and air", "Oil", "Temperatures", "Fuel and exhaust", "Misfires and early ignition", "Hybrid battery", "Throttle and pedal", "Other"];
 
 async function openPicker() {
   const s = session;
@@ -442,15 +441,19 @@ async function openPicker() {
 
 const boxes = () => [...$("picker-list").querySelectorAll("input")];
 
-function countPicked() {
+async function countPicked() {
   const ids = boxes().filter((b) => b.checked).map((b) => b.value);
   const n = ids.length;
-  const maker = ids.filter((id) => id === "boost" || id.startsWith("22:")).length;
-  const groups = car.grouping ? Math.ceil((n - maker) / 6) + Math.ceil(maker / 3) : n;
-  const each = groupMs || (selected()?.kind === "elm327" ? 70 : 20);
-  $("picker-count").textContent = `${n} of ${offered.length} selected` +
-    (n ? ` · new reading about every ${((groups * each) / 1000).toFixed(2)} s` : "");
   $("picker-ok").disabled = !n;
+  $("picker-count").textContent = `${n} of ${offered.length} selected`;
+  if (!n) return;
+  let groups;
+  try {
+    groups = (await api().Groups(ids)).length;
+  } catch { return; }
+  if (boxes().filter((b) => b.checked).length !== n) return; // changed meanwhile
+  const each = groupMs || (selected()?.kind === "elm327" ? 70 : 20);
+  $("picker-count").textContent += ` · new reading about every ${((groups * each) / 1000).toFixed(2)} s`;
 }
 
 function searchPicker() {
@@ -690,7 +693,7 @@ async function showList(id, text, call, cells, none) {
   carStatus(text);
   try {
     const list = await call();
-    $(id).tBodies[0].replaceChildren(...(list.length ? list.map((x) => row(cells(x))) : [row([none, "", ""])]));
+    $(id).tBodies[0].replaceChildren(...(list.length ? list.map((x) => row(cells(x))) : [row([none, "", "", ""])]));
     $(id).hidden = false;
     carStatus("");
   } catch (err) {
@@ -785,7 +788,7 @@ $("tab-ids").onclick = () => setView("ids");
 $("tab-trace").onclick = () => setView("trace");
 $("tab-car").onclick = () => setView("car");
 $("live").onclick = () => (polling ? stopPolling() : poll());
-$("faults").onclick = () => showList("fault-list", "Reading fault codes…", () => api().Faults(), (f) => [f.code, f.kind, f.text], "No fault codes stored.");
+$("faults").onclick = () => showList("fault-list", "Reading fault codes…", () => api().Faults(), (f) => [f.unit, f.code, f.kind, f.text], "No fault codes stored in any control unit that answered.");
 $("identify").onclick = () => showList("info-list", "Reading ECU info…", () => api().Identify(), (i) => [i.name, i.text], "No information.");
 $("pause").onclick = () => {
   paused = !paused;

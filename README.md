@@ -7,7 +7,7 @@ The app can only read. It has no function to clear faults, change settings or fl
 - [FEATURES.md](FEATURES.md): what works now and what is being worked on
 - [PLAN.md](PLAN.md): what still needs to be added
 
-> **Status:** live values, ECU info and reading fault codes work on a real car with a Bluetooth ELM327, tested with the engine idling. That car had no fault codes. CAN adapters are only tested with the simulated car.
+> **Status:** live values, ECU info and reading fault codes work on a real car with a Bluetooth ELM327, tested with the engine idling. That car had no fault codes. Live values and fault codes also work on a Honda Civic Hybrid. CAN adapters are only tested with the simulated cars.
 
 ## What you need
 

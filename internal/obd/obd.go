@@ -68,9 +68,11 @@ var readable = func() map[uint16]bool {
 	for _, d := range identifiers {
 		m[d.did] = true
 	}
-	for _, v := range vagValues {
-		for _, p := range v.parts {
-			m[p.id] = true
+	for _, list := range [][]Value{vagValues, hondaValues} {
+		for _, v := range list {
+			for _, p := range v.parts {
+				m[p.id] = true
+			}
 		}
 	}
 	return m
@@ -110,24 +112,30 @@ func match(req, msg []byte) (final bool, err error) {
 
 // Fault is a stored fault code.
 type Fault struct {
+	Unit string `json:"unit"` // the control unit that reports it
 	Code string `json:"code"`
 	Kind string `json:"kind"`
 	Text string `json:"text"`
 }
 
-// Faults reads all emission-related fault codes of the engine.
-func Faults(l Link) ([]Fault, error) {
+// faultsOf reads the emission-related fault codes of one control unit.
+// permanent becomes false when the car does not know permanent codes.
+func faultsOf(l Link, u Unit, maker string, permanent *bool) ([]Fault, error) {
 	out := []Fault{}
 	for _, k := range []struct {
 		mode byte
 		name string
 	}{{0x03, "Stored"}, {0x07, "Pending"}, {0x0A, "Permanent"}} {
-		r, err := l.Request([]byte{k.mode})
+		if k.mode == 0x0A && !*permanent {
+			continue
+		}
+		r, err := requestTo(l, u, []byte{k.mode}, 0)
 		var refused Refused
 		if errors.As(err, &refused) && k.mode != 0x03 {
 			continue // optional in some cars
 		}
 		if k.mode == 0x0A && errors.Is(err, ErrNoAnswer) {
+			*permanent = false
 			continue // cars without permanent codes may stay silent
 		}
 		if err != nil {
@@ -138,7 +146,7 @@ func Faults(l Link) ([]Fault, error) {
 		}
 		for i := 0; i < int(r[1]); i++ {
 			code := faultCode(r[2+2*i], r[3+2*i])
-			out = append(out, Fault{code, k.name, describe(code)})
+			out = append(out, Fault{Code: code, Kind: k.name, Text: describe(maker, code)})
 		}
 	}
 	return out, nil
@@ -173,15 +181,30 @@ func Identify(l Link) ([]Item, error) {
 		out = append(out, Item{name, printable(r[min(skip, len(r)):])})
 		return nil
 	}
-	if err := add("VIN", []byte{0x09, 0x02}, 3); err != nil {
+	finish := func(err error) ([]Item, error) { return out, err }
+	calibration := func() error {
+		err := add("Calibration ID", []byte{0x09, 0x04}, 3)
+		if errors.Is(err, ErrNoAnswer) {
+			out = append(out, Item{"Calibration ID", notAvailable})
+			return nil
+		}
+		return err
+	}
+	if err := add("VIN", []byte{0x09, 0x02}, 3); errors.Is(err, ErrNoAnswer) {
+		out = append(out, Item{"VIN", notAvailable}) // cars before about 2005
+	} else if err != nil {
 		return nil, err
+	}
+	// These identifiers have this meaning in the Volkswagen Group.
+	if m, ok := makerOf(out[0].Text); ok && !m.vag {
+		return finish(calibration())
 	}
 	for _, d := range identifiers {
 		if err := add(d.name, []byte{0x22, byte(d.did >> 8), byte(d.did)}, 3); err != nil {
 			return nil, err
 		}
 	}
-	return out, add("Calibration ID", []byte{0x09, 0x04}, 3)
+	return finish(calibration())
 }
 
 func printable(b []byte) string {

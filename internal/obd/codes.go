@@ -4,7 +4,10 @@ import "strings"
 
 // describe explains a fault code. Only codes with a standard meaning are
 // listed; the maker decides what the others mean.
-func describe(code string) string {
+func describe(maker, code string) string {
+	if s := makerCodes[maker+" "+code]; s != "" {
+		return s
+	}
 	if s := codes[code]; s != "" {
 		return s
 	}
@@ -17,7 +20,18 @@ func describe(code string) string {
 	return "No description in this app"
 }
 
+var makerCodes = map[string]string{
+	"Honda P1435": "Honda: related to the hybrid battery (sources disagree on the exact meaning)",
+}
+
 var codes = map[string]string{
+	"P0A1F": "Hybrid battery control unit: fault",
+	"P0A78": "Inverter of electric motor A: performance",
+	"P0A7E": "Hybrid battery too hot",
+	"P0A7F": "Hybrid battery deterioration",
+	"P0A80": "Hybrid battery must be replaced",
+	"P0A94": "DC-DC converter: performance",
+	"P0AA6": "High voltage system: insulation fault",
 	"P0010": "Intake camshaft adjuster, bank 1: circuit fault",
 	"P0011": "Intake camshaft, bank 1: timing too far advanced",
 	"P0012": "Intake camshaft, bank 1: timing too far retarded",

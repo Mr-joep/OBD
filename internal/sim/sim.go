@@ -110,6 +110,7 @@ const step = 10 * time.Millisecond
 // Bus is the car behind a CAN adapter.
 type Bus struct {
 	car        car
+	net        network
 	listenOnly bool
 	tick       int
 	queue      []can.Frame
@@ -123,7 +124,15 @@ type Bus struct {
 // NewBus starts the car. When listening only, another tester is busy asking
 // for the engine speed.
 func NewBus(listenOnly bool) *Bus {
-	return &Bus{car: car{time.Now()}, listenOnly: listenOnly, replies: make(chan can.Frame, 256), flow: make(chan struct{}, 1), done: make(chan struct{})}
+	return newBus(golf, listenOnly)
+}
+
+// NewCivicBus is a Honda Civic Hybrid, which uses 29-bit IDs.
+func NewCivicBus() *Bus { return newBus(civic, false) }
+
+func newBus(kind func(car) network, listenOnly bool) *Bus {
+	c := car{time.Now()}
+	return &Bus{car: c, net: kind(c), listenOnly: listenOnly, replies: make(chan can.Frame, 256), flow: make(chan struct{}, 1), done: make(chan struct{})}
 }
 
 func (b *Bus) Read() (can.Frame, error) {
@@ -161,7 +170,8 @@ func (b *Bus) Send(f can.Frame) error {
 	if b.listenOnly {
 		return can.ErrListenOnly
 	}
-	if f.ID != 0x7E0 || f.Len == 0 {
+	units := b.net.reach(f.ID)
+	if len(units) == 0 || f.Extended != b.net.extended() || f.Len == 0 {
 		return nil
 	}
 	n := int(f.Data[0])
@@ -180,20 +190,26 @@ func (b *Bus) Send(f can.Frame) error {
 		b.Requests(req)
 	}
 	go func() {
-		for _, m := range b.car.reply(req) {
-			b.answer(m)
+		for _, u := range units {
+			for _, m := range u.answer(req) {
+				if len(units) == 1 || m[0] != 0x7F {
+					b.answer(u, m)
+				}
+			}
 		}
 	}()
 	return nil
 }
 
-func (b *Bus) answer(m []byte) {
+func (b *Bus) answer(u unit, m []byte) {
 	out := func(data ...byte) {
 		for len(data) < 8 {
 			data = append(data, 0xAA)
 		}
+		f := frame(u.reply, data...)
+		f.Extended = b.net.extended()
 		select {
-		case b.replies <- frame(0x7E8, data...):
+		case b.replies <- f:
 		case <-b.done:
 		}
 	}
@@ -253,17 +269,26 @@ func (b *Bus) broadcast(t time.Time) []can.Frame {
 
 // ELM is the car behind an ELM327; it behaves like a serial port.
 type ELM struct {
-	car    car
-	mu     sync.Mutex
-	in     string
-	out    []byte
-	echo   bool
-	closed bool
-	Mute   bool     // stop answering, for tests
-	Lines  []string // everything received, for tests
+	net      network
+	protocol byte   // chosen; 0 searches
+	header   string // of requests; empty: to everyone
+	headers  bool   // show them in replies
+	mu       sync.Mutex
+	in       string
+	out      []byte
+	echo     bool
+	closed   bool
+	Mute     bool     // stop answering, for tests
+	Lines    []string // everything received, for tests
 }
 
-func NewELM() *ELM { return &ELM{car: car{time.Now()}, echo: true} }
+func NewELM() *ELM { return &ELM{net: golf(car{time.Now()}), protocol: '0', echo: true} }
+
+// NewCivicELM is a Honda Civic Hybrid behind an ELM327.
+func NewCivicELM() *ELM { return &ELM{net: civic(car{time.Now()}), protocol: '0', echo: true} }
+
+// NewOldELM is a car from before CAN behind an ELM327.
+func NewOldELM() *ELM { return &ELM{net: old(car{time.Now()}), protocol: '0', echo: true} }
 
 func (e *ELM) Read(b []byte) (int, error) {
 	e.mu.Lock()
@@ -313,37 +338,34 @@ func (e *ELM) Write(b []byte) (int, error) {
 }
 
 func (e *ELM) handle(line string) string {
+	cmd, isAT := strings.CutPrefix(line, "AT")
 	switch {
-	case line == "ATZ":
-		e.echo = true
+	case cmd == "Z" && isAT:
+		e.echo, e.headers, e.header, e.protocol = true, false, "", '0'
 		return "\r\rELM327 v1.5"
-	case line == "ATE0":
-		e.echo = false
-		return "OK"
-	case strings.HasPrefix(line, "AT"):
+	case cmd == "DPN" && isAT:
+		return "A" + string(e.net.protocol)
+	case isAT:
+		switch {
+		case cmd == "E0":
+			e.echo = false
+		case cmd == "H0" || cmd == "H1":
+			e.headers = cmd == "H1"
+		case strings.HasPrefix(cmd, "SP") && len(cmd) == 3:
+			e.protocol = cmd[2]
+		case strings.HasPrefix(cmd, "SH"):
+			e.header = cmd[2:]
+		}
 		return "OK"
 	}
 	if len(line)%2 == 1 { // the last digit is the number of lines to wait for
 		line = line[:len(line)-1]
 	}
-	var req []byte
-	if _, err := fmt.Sscanf(line, "%X", &req); err != nil {
-		return "?"
+	switch e.protocol {
+	case '0':
+		return "SEARCHING...\r" + e.net.request(line, "", e.headers)
+	case e.net.protocol:
+		return e.net.request(line, e.header, e.headers)
 	}
-	var out []string
-	for _, m := range e.car.reply(req) {
-		if len(m) <= 7 {
-			out = append(out, fmt.Sprintf("%X", m))
-			continue
-		}
-		out = append(out, fmt.Sprintf("%03X", len(m)), fmt.Sprintf("0:%X", m[:6]))
-		m = m[6:]
-		for i := 1; len(m) > 0; i++ {
-			part := make([]byte, 7) // the last frame is padded, as in a car
-			n := copy(part, m)
-			m = m[n:]
-			out = append(out, fmt.Sprintf("%X:%X", i%16, part))
-		}
-	}
-	return strings.Join(out, "\r")
+	return "NO DATA"
 }

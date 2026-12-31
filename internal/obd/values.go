@@ -22,6 +22,7 @@ type Value struct {
 	// Warning says what is not certain about this value; empty if nothing.
 	Warning string `json:"warning"`
 	mode    byte
+	in      string // the control unit that has it; empty: the engine
 	parts   []part
 	calc    func(d []byte) float64 // gets the data of all parts; NaN: no value
 	// A maker value outside this range is not offered: the car then probably
@@ -30,11 +31,11 @@ type Value struct {
 }
 
 func std(pid uint8, size int, name, unit, group string, calc func([]byte) float64) Value {
-	return Value{fmt.Sprintf("01:%02X", pid), name, unit, group, "", 0x01, []part{{uint16(pid), size}}, calc, 0, 0}
+	return Value{fmt.Sprintf("01:%02X", pid), name, unit, group, "", 0x01, "", []part{{uint16(pid), size}}, calc, 0, 0}
 }
 
 func vag(id uint16, size int, name, unit, group string, low, high float64, calc func([]byte) float64) Value {
-	return Value{fmt.Sprintf("22:%04X", id), name, unit, group, "", 0x22, []part{{id, size}}, calc, low, high}
+	return Value{fmt.Sprintf("22:%04X", id), name, unit, group, "", 0x22, "", []part{{id, size}}, calc, low, high}
 }
 
 func unsure(v Value, warning string) Value {
@@ -91,6 +92,8 @@ var values = []Value{
 		calc: func(d []byte) float64 { return (float64(d[0]) - float64(d[1])) / 100 }},
 	std(0x0B, 1, "Intake manifold pressure", "kPa", turbo, a),
 	std(0x33, 1, "Outside air pressure", "kPa", turbo, a),
+	std(0x2C, 1, "Exhaust gas recirculation, requested", "%", turbo, percent),
+	std(0x2D, 1, "Exhaust gas recirculation, error", "%", turbo, trim),
 	std(0x10, 2, "Air mass flow", "g/s", turbo, times(0.01, ab)),
 
 	std(0x11, 1, "Throttle position", "%", pedal, percent),
@@ -114,11 +117,16 @@ var values = []Value{
 
 	std(0x06, 1, "Short-term fuel trim", "%", fuel, trim),
 	std(0x07, 1, "Long-term fuel trim", "%", fuel, trim),
+	std(0x08, 1, "Short-term fuel trim, bank 2", "%", fuel, trim),
+	std(0x09, 1, "Long-term fuel trim, bank 2", "%", fuel, trim),
 	std(0x56, 2, "Long-term trim, sensor after catalyst", "%", fuel, trim),
 	std(0x34, 4, "Measured lambda", "λ", fuel, lambda),
 	std(0x44, 2, "Requested lambda", "λ", fuel, lambda),
 	std(0x15, 2, "Oxygen sensor after catalyst", "V", fuel, times(0.005, a)),
 	std(0x23, 2, "Fuel rail pressure", "bar", fuel, times(0.1, ab)),
+	std(0x59, 2, "Fuel rail pressure, absolute", "bar", fuel, times(0.1, ab)),
+	std(0x0A, 1, "Fuel pressure", "kPa", fuel, times(3, a)),
+	std(0x5D, 2, "Fuel injection timing", "° before TDC", fuel, func(d []byte) float64 { return ab(d)/128 - 210 }),
 	std(0x6D, 11, "Fuel rail pressure, actual", "bar", fuel, func(d []byte) float64 {
 		if d[0]&2 == 0 {
 			return math.NaN()
@@ -128,6 +136,8 @@ var values = []Value{
 	std(0x5E, 2, "Fuel consumption", "L/h", fuel, times(0.05, ab)),
 	std(0x2E, 1, "Tank ventilation valve", "%", fuel, percent),
 	std(0x2F, 1, "Fuel level", "%", fuel, percent),
+
+	std(0x5B, 1, "Hybrid battery charge", "%", hybrid, percent),
 
 	std(0x42, 2, "Control unit voltage", "V", other, times(0.001, ab)),
 	std(0x21, 2, "Distance with warning light on", "km", other, ab),
@@ -205,7 +215,7 @@ var vagValues = []Value{
 }
 
 func find(id string) (Value, bool) {
-	for _, list := range [][]Value{values, vagValues} {
+	for _, list := range [][]Value{values, vagValues, hondaValues} {
 		for _, v := range list {
 			if v.ID == id {
 				return v, true

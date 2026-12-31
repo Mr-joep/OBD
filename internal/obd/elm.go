@@ -23,6 +23,11 @@ type ELM struct {
 	noCount bool // does not know the number of expected lines
 	closed  atomic.Bool
 	Version string
+
+	units    []Unit // empty until they are found
+	current  Unit   // to which the adapter now sends
+	legacy   bool   // an older protocol than CAN
+	searched time.Time
 }
 
 // maxSilent is after how many timeouts in a row the adapter counts as gone.
@@ -30,8 +35,8 @@ const maxSilent = 3
 
 var errTimeout = errors.New("the ELM327 does not react")
 
-// NewELM sets up an ELM327 for the engine control unit on 500 kbit/s CAN with
-// 11-bit IDs. The port must return from Read regularly, with no data if there
+// NewELM sets up an ELM327. Which protocol the car uses is found out at the
+// first request. The port must return from Read regularly, with no data if there
 // is none. The port is closed on failure.
 func NewELM(port io.ReadWriteCloser) (*ELM, error) {
 	e := &ELM{port: port}
@@ -61,7 +66,7 @@ func (e *ELM) setup() error {
 		{"ATS0", false},     // no spaces
 		{"ATH0", true},      // no headers
 		{"ATCAF1", false},   // let the adapter combine long replies
-		{"ATSP6", true},     // CAN, 11-bit IDs, 500 kbit/s
+		{"ATSP6", true},     // CAN, 11-bit IDs, 500 kbit/s; see find
 		{"ATSH7E0", true},   // ask the engine control unit
 		{"ATCRA7E8", false}, // hear only its replies
 		{"ATST64", false},   // wait up to 400 ms
@@ -137,28 +142,39 @@ func (e *ELM) lost(err error) error {
 	return fmt.Errorf("%w: %v", ErrLost, err)
 }
 
-func (e *ELM) Request(req []byte) ([]byte, error) {
-	if !Allowed(req) {
-		return nil, ErrNotAllowed
-	}
+func (e *ELM) Request(req []byte) ([]byte, error) { return e.RequestTo(Unit{}, req, 0) }
+
+func (e *ELM) Units() ([]Unit, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.ask(req, "")
+	if err := e.find(); err != nil {
+		return nil, err
+	}
+	return e.units, nil
 }
 
-// RequestSized is a faster Request for when the length of the reply is known.
-// The ELM327 then stops waiting for more as soon as it has everything.
-func (e *ELM) RequestSized(req []byte, size int) ([]byte, error) {
+func (e *ELM) RequestTo(u Unit, req []byte, size int) ([]byte, error) {
 	if !Allowed(req) {
 		return nil, ErrNotAllowed
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err := e.find(); err != nil {
+		return nil, err
+	}
+	if u == (Unit{}) {
+		u = e.units[0]
+	}
+	if err := e.use(u); err != nil {
+		return nil, err
+	}
+	// When the length of the reply is known, the ELM327 can stop waiting as
+	// soon as it has everything. That is about twice as fast.
 	frames := 1
 	if size > 7 {
-		frames += (size - 6 + 6) / 7
+		frames += size / 7
 	}
-	if !e.noCount && frames <= 9 {
+	if size > 0 && !e.noCount && !e.legacy && frames <= 9 {
 		m, err := e.ask(req, fmt.Sprint(frames))
 		var refused Refused
 		if err == nil || errors.As(err, &refused) || errors.Is(err, ErrLost) || errors.Is(err, errTimeout) {
@@ -176,12 +192,167 @@ func (e *ELM) RequestSized(req []byte, size int) ([]byte, error) {
 	return e.ask(req, "")
 }
 
+// use makes the adapter talk to one control unit.
+func (e *ELM) use(u Unit) error {
+	if e.legacy || u == e.current {
+		return nil
+	}
+	e.current = Unit{}
+	header, filter := fmt.Sprintf("ATSH%03X", u.Request), fmt.Sprintf("ATCRA%03X", u.Reply)
+	if u.Extended {
+		header, filter = fmt.Sprintf("ATSH%06X", u.Request&0xFFFFFF), fmt.Sprintf("ATCRA%08X", u.Reply)
+	}
+	if err := e.must(header); err != nil {
+		return err
+	}
+	if _, err := e.command(filter, 2*time.Second); err != nil {
+		return err
+	}
+	e.current = u
+	return nil
+}
+
+func (e *ELM) must(cmd string) error {
+	r, err := e.command(cmd, 2*time.Second)
+	if err == nil && !strings.Contains(strings.Join(r, " "), "OK") {
+		err = fmt.Errorf("the ELM327 does not accept %s (%q)", cmd, r)
+	}
+	return err
+}
+
+// searchAgain limits how often the slow search over all protocols is done.
+const searchAgain = 30 * time.Second
+
+// find finds the protocol and the control units, if that is still needed. It
+// tries the usual ones first and then leaves the search to the ELM327.
+func (e *ELM) find() error {
+	if len(e.units) > 0 {
+		return nil
+	}
+	for _, protocol := range []byte{'6', '7'} {
+		if ok, err := e.hello(protocol); ok || err != nil {
+			return err
+		}
+	}
+	defer func() { e.current = Unit{} }()
+	if time.Since(e.searched) < searchAgain {
+		return ErrNoAnswer
+	}
+	defer func() { e.searched = time.Now() }()
+	if err := e.must("ATSP0"); err != nil {
+		return err
+	}
+	e.current = Unit{}
+	lines, err := e.command("0100", 30*time.Second)
+	if err != nil {
+		return err
+	}
+	msgs, _ := parseELM(lines)
+	if len(msgs) == 0 {
+		return ErrNoAnswer
+	}
+	r, err := e.command("ATDPN", 2*time.Second)
+	if err != nil {
+		return err
+	}
+	n := strings.TrimPrefix(strings.TrimSpace(strings.Join(r, "")), "A")
+	if len(n) != 1 {
+		return fmt.Errorf("the ELM327 reports an unknown protocol %q", n)
+	}
+	if n[0] >= '6' && n[0] <= '9' {
+		if ok, err := e.hello(n[0]); ok || err != nil {
+			return err
+		}
+		return ErrNoAnswer
+	}
+	// Older than CAN: the ELM327 knows the addresses, all units answer at once.
+	if err := e.must("ATSP" + n); err != nil {
+		return err
+	}
+	e.legacy, e.units = true, []Unit{{}}
+	return nil
+}
+
+// hello asks everyone on a CAN protocol of the ELM327 which values they have.
+func (e *ELM) hello(protocol byte) (bool, error) {
+	extended := protocol == '7' || protocol == '9'
+	e.current = Unit{}
+	setup := []string{"ATSP" + string(protocol)}
+	if extended {
+		setup = append(setup, "ATCP18", "ATSHDB33F1", "ATCF18DAF100", "ATCM1FFFFF00")
+	} else {
+		setup = append(setup, "ATSH7DF", "ATCF7E8", "ATCM7F8")
+	}
+	for i, c := range append(setup, "ATH1") {
+		r, err := e.command(c, 2*time.Second)
+		if err != nil {
+			return false, err
+		}
+		if i == 0 && !strings.Contains(strings.Join(r, " "), "OK") {
+			return false, nil // an adapter without this protocol
+		}
+	}
+	lines, err := e.command("0100", 3*time.Second)
+	if err != nil {
+		return false, err
+	}
+	if err := e.must("ATH0"); err != nil {
+		return false, err
+	}
+	var fs []found
+	for _, line := range lines {
+		if f, ok := parseHello(line, extended); ok {
+			fs = append(fs, f)
+		}
+	}
+	if len(fs) == 0 && !extended {
+		// Some engines only listen to their own address.
+		if err := e.use(defaultEngine); err != nil {
+			return false, err
+		}
+		lines, err := e.command("0100", 3*time.Second)
+		if err != nil {
+			return false, err
+		}
+		msgs, _ := parseELM(lines)
+		for _, m := range msgs {
+			if f, ok := newFound(defaultEngine, m); ok {
+				fs = append(fs, f)
+			}
+		}
+	}
+	e.units = engineFirst(fs)
+	return len(e.units) > 0, nil
+}
+
+// parseHello reads a line with header, such as 7E8064100BE3FA813.
+func parseHello(line string, extended bool) (found, bool) {
+	s := strings.ReplaceAll(line, " ", "")
+	n := 3
+	if extended {
+		n = 8
+	}
+	if len(s) < n+2 {
+		return found{}, false
+	}
+	id, err1 := strconv.ParseUint(s[:n], 16, 32)
+	b, err2 := hex.DecodeString(s[n:])
+	u, ok := unitOf(uint32(id), extended)
+	if err1 != nil || err2 != nil || !ok {
+		return found{}, false
+	}
+	return newFound(u, b[1:])
+}
+
 func (e *ELM) ask(req []byte, count string) ([]byte, error) {
 	lines, err := e.command(fmt.Sprintf("%X", req)+count, maxWait)
 	if err != nil {
 		return nil, err
 	}
 	msgs, err := parseELM(lines)
+	if e.legacy {
+		msgs = likeCAN(req, msgs)
+	}
 	for _, m := range msgs {
 		if final, err := match(req, m); final {
 			return m, err
@@ -191,6 +362,41 @@ func (e *ELM) ask(req []byte, count string) ([]byte, error) {
 		return nil, err
 	}
 	return nil, ErrNoAnswer
+}
+
+// likeCAN rewrites replies of older protocols. Those split long replies in
+// numbered messages, and do not say how many fault codes there are.
+func likeCAN(req []byte, msgs [][]byte) [][]byte {
+	switch req[0] {
+	case 0x03, 0x07, 0x0A:
+		out, any := []byte{req[0] + 0x40, 0}, false
+		for _, m := range msgs {
+			if m[0] != req[0]+0x40 {
+				continue
+			}
+			any = true
+			for i := 1; i+1 < len(m); i += 2 {
+				if m[i] != 0 || m[i+1] != 0 { // zeros fill up the message
+					out = append(out, m[i], m[i+1])
+					out[1]++
+				}
+			}
+		}
+		if any {
+			return [][]byte{out}
+		}
+	case 0x09:
+		out := []byte{0x49, req[1], 1}
+		for _, m := range msgs {
+			if len(m) > 3 && m[0] == 0x49 && m[1] == req[1] {
+				out = append(out, m[3:]...)
+			}
+		}
+		if len(out) > 3 {
+			return [][]byte{out}
+		}
+	}
+	return msgs
 }
 
 func (e *ELM) Close() error {

@@ -10,7 +10,7 @@ import (
 
 func TestTables(t *testing.T) {
 	seen := map[string]bool{}
-	for _, v := range append(append([]Value{}, values...), vagValues...) {
+	for _, v := range append(append(append([]Value{}, values...), vagValues...), hondaValues...) {
 		n := 0
 		for _, p := range v.parts {
 			n += p.size
@@ -116,7 +116,7 @@ func TestDescribe(t *testing.T) {
 		"P0313": "No description in this app",
 		"P1234": "Meaning is specific to the car maker",
 	} {
-		if got := describe(code); got != want {
+		if got := describe("", code); got != want {
 			t.Errorf("%s: %q", code, got)
 		}
 	}

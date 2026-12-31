@@ -13,24 +13,75 @@ type Car struct {
 	VAG      bool    `json:"vag"`
 	Checked  bool    `json:"checked"`  // maker values were tested on this control unit
 	Grouping bool    `json:"grouping"` // several values per request
-	Values   []Value `json:"values"`
+	Note     string   `json:"note"`     // a warning about the maker values
+	Units    []string `json:"units"`    // all control units
+	Values   []Value  `json:"values"`
 }
 
 // checkedHardware are the control units on which vagValues were tested.
 var checkedHardware = map[string]bool{"05E907309": true}
 
+type maker struct {
+	name string
+	vag  bool
+}
+
 // makers are the first characters of a VIN.
-var makers = []struct {
-	start, name string
-	vag         bool
-}{
-	{"WVW", "Volkswagen", true}, {"WVG", "Volkswagen", true}, {"WV1", "Volkswagen", true}, {"WV2", "Volkswagen", true},
-	{"1VW", "Volkswagen", true}, {"3VW", "Volkswagen", true}, {"9BW", "Volkswagen", true},
-	{"WAU", "Audi", true}, {"WA1", "Audi", true}, {"WUA", "Audi", true}, {"TRU", "Audi", true},
-	{"TMB", "Skoda", true}, {"VSS", "SEAT / Cupra", true},
-	{"WBA", "BMW", false}, {"WBS", "BMW", false}, {"WDD", "Mercedes-Benz", false}, {"WDB", "Mercedes-Benz", false},
-	{"WF0", "Ford", false}, {"W0L", "Opel", false}, {"VF1", "Renault", false}, {"VF3", "Peugeot", false},
-	{"VF7", "Citroën", false}, {"ZFA", "Fiat", false}, {"YV1", "Volvo", false}, {"KMH", "Hyundai", false},
+var makers = func() map[string]maker {
+	m := map[string]maker{}
+	for name, starts := range map[string]string{
+		"Honda":         "JHM JHL SHH SHS 1HG 2HG 5FN 5J6 19X 93H LHG NLA MRH",
+		"BMW":           "WBA WBS WBX WBY 5UX 4US",
+		"Mini":          "WMW",
+		"Mercedes-Benz": "WDD WDB WDC W1K W1N W1V WDF 4JG",
+		"Smart":         "WME",
+		"Ford":          "WF0 1FA 1FM 1FT 3FA NM0",
+		"Opel":          "W0L W0V VXK",
+		"Renault":       "VF1 VF2",
+		"Dacia":         "UU1",
+		"Peugeot":       "VF3 VR3",
+		"Citroën":       "VF7 VR7",
+		"Fiat":          "ZFA",
+		"Alfa Romeo":    "ZAR",
+		"Volvo":         "YV1 YV4 LYV",
+		"Saab":          "YS3",
+		"Hyundai":       "KMH TMA NLH 5NP",
+		"Kia":           "KNA KND KNE U5Y",
+		"Toyota":        "JTD JTE JTH JTM JTN SB1 VNK NMT 2T1 4T1 5TD",
+		"Mazda":         "JMZ JM1 JM3",
+		"Nissan":        "JN1 JN8 SJN VSK 1N4",
+		"Mitsubishi":    "JMB JA3 JA4 XMC",
+		"Subaru":        "JF1 JF2 4S3 4S4",
+		"Suzuki":        "JSA TSM MA3",
+		"Tesla":         "5YJ 7SA LRW XP7",
+		"Land Rover":    "SAL",
+		"Jaguar":        "SAJ",
+		"Chevrolet":     "1G1 KL1",
+		"Jeep":          "1C4 1J4 1J8",
+	} {
+		for _, start := range strings.Fields(starts) {
+			m[start] = maker{name, false}
+		}
+	}
+	for name, starts := range map[string]string{
+		"Volkswagen":   "WVW WVG WV1 WV2 WV3 1VW 3VW 9BW",
+		"Audi":         "WAU WA1 WUA TRU",
+		"Skoda":        "TMB",
+		"SEAT / Cupra": "VSS",
+	} {
+		for _, start := range strings.Fields(starts) {
+			m[start] = maker{name, true}
+		}
+	}
+	return m
+}()
+
+func makerOf(vin string) (maker, bool) {
+	if len(vin) != 17 {
+		return maker{}, false
+	}
+	m, ok := makers[vin[:3]]
+	return m, ok
 }
 
 // models are characters 7 and 8 of a European Volkswagen Group VIN.
@@ -55,16 +106,42 @@ func describeCar(items []Item) Car {
 	if len(vin) != 17 {
 		return c
 	}
-	for _, m := range makers {
-		if strings.HasPrefix(vin, m.start) {
-			c.Maker, c.VAG = m.name, m.vag
+	m, _ := makerOf(vin)
+	c.Maker, c.VAG = m.name, m.vag
+	if c.Maker == "Honda" {
+		if vin[3:6] == "FD3" {
+			c.Model = "Civic Hybrid"
 		}
+		c.Year = modelYear(vin[9])
 	}
 	if c.VAG && vin[3:6] == "ZZZ" { // the European layout
 		c.Model = models[c.Maker+" "+vin[6:8]]
-		if i := strings.IndexByte("ABCDEFGHJKLMNPRSTVWXY", vin[9]); i >= 0 {
-			c.Year = 2010 + i
-		}
+		c.Year = modelYear(vin[9])
 	}
 	return c
+}
+
+func modelYear(code byte) int {
+	if i := strings.IndexByte("123456789ABCDEFGHJKLMNPRSTVWXY", code); i >= 0 {
+		return 2001 + i
+	}
+	return 0
+}
+
+// note tells how far the values of the car maker can be trusted.
+func (c Car) note(units []namedUnit) string {
+	for _, v := range c.Values {
+		switch {
+		case v.mode == 0x22 && c.VAG && !c.Checked:
+			return "The VAG values were not tested on this engine control unit. Compare them with another tool before you rely on them."
+		case v.in == hybridUnit:
+			for _, u := range units {
+				if u.name == hybridUnit && strings.HasPrefix(u.calibration, "1K101-RMX") {
+					return ""
+				}
+			}
+			return "The hybrid battery values were only tested on a Civic Hybrid 2008. Compare them with another tool before you rely on them."
+		}
+	}
+	return ""
 }

@@ -78,8 +78,8 @@ func TestBothLinks(t *testing.T) {
 			if x := got["boost"]; x < -0.02 || x > 1.21 {
 				t.Errorf("boost %v", x)
 			}
-			fs, err := obd.Faults(l)
-			if err != nil || !reflect.DeepEqual(fs, []obd.Fault{{"P0300", "Stored", "Misfires in several cylinders"}, {"U0100", "Stored", "No communication with the engine control unit"}}) {
+			fs, err := r.Faults()
+			if err != nil || !reflect.DeepEqual(fs, []obd.Fault{{"Engine", "P0300", "Stored", "Misfires in several cylinders"}, {"Engine", "U0100", "Stored", "No communication with the engine control unit"}}) {
 				t.Errorf("%v %v", fs, err)
 			}
 			info, err := obd.Identify(l)
@@ -173,5 +173,91 @@ func TestCANLostPart(t *testing.T) {
 	})
 	if m, err := l.Request([]byte{0x09, 0x02}); err == nil {
 		t.Errorf("accepted a reply with a gap: % X", m)
+	}
+}
+
+// checkCivic is a Honda: 29-bit IDs, four control units and data blocks.
+func checkCivic(t *testing.T, l obd.Link) {
+	r := obd.NewReader(l)
+	car, err := r.Detect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if car.Maker != "Honda" || car.Model != "Civic Hybrid" || car.Year != 2008 || car.Note != "" || car.ECU != "37805-RMX-E040" ||
+		!reflect.DeepEqual(car.Units, []string{"Engine", "Hybrid battery", "Electric motor", "Gearbox"}) {
+		t.Errorf("%+v", car)
+	}
+	var ids []string
+	for _, v := range car.Values {
+		ids = append(ids, v.ID)
+	}
+	got := map[string]float64{}
+	for _, g := range r.Groups(ids) {
+		rs, err := r.Read(g)
+		if err != nil {
+			t.Fatalf("%q: %v", g, err)
+		}
+		for _, x := range rs {
+			if x.Error != "" {
+				t.Errorf("%s: %s", x.Name, x.Error)
+			}
+			got[x.ID] = x.Value
+		}
+	}
+	for id, want := range map[string]float64{"honda:soc": 74, "honda:voltage": 167.44, "honda:current": 0.44, "honda:part1": 15,
+		"honda:part11": 15.1, "honda:spread": 0.4, "honda:capacity": 19, "honda:temp3": 28, "honda:dcdc": 18, "01:05": 90} {
+		if d := got[id] - want; d > 1e-6 || d < -1e-6 {
+			t.Errorf("%s = %v, want %v", id, got[id], want)
+		}
+	}
+	if _, ok := got["honda:part12"]; ok {
+		t.Error("this battery has 11 parts")
+	}
+	fs, err := r.Faults()
+	if err != nil || len(fs) != 4 || fs[1] != (obd.Fault{Unit: "Hybrid battery", Code: "P0A7F", Kind: "Stored", Text: "Hybrid battery deterioration"}) {
+		t.Errorf("%+v %v", fs, err)
+	}
+	info, err := r.Identify()
+	if err != nil || len(info) != 6 || info[3] != (obd.Item{Name: "Control unit: Hybrid battery", Text: "1K101-RMX-E030"}) {
+		t.Errorf("%+v %v", info, err)
+	}
+}
+
+func TestCivicELM(t *testing.T) {
+	l, err := obd.NewELM(sim.NewCivicELM())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	checkCivic(t, l)
+}
+
+func TestCivicCAN(t *testing.T) {
+	var m *monitor.Monitor
+	l := obd.NewCANLink(func(f can.Frame) error { return m.Send(f) })
+	m = monitor.Start(sim.NewCivicBus(), nil, l.Deliver, func(monitor.Batch) {}, func(error) {})
+	defer func() { l.Close(); m.Stop() }()
+	checkCivic(t, l)
+}
+
+// A car from before CAN gives other replies to the same questions.
+func TestOldCar(t *testing.T) {
+	l, err := obd.NewELM(sim.NewOldELM())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	r := obd.NewReader(l)
+	car, err := r.Detect()
+	if err != nil || car.Maker != "Toyota" || car.Grouping || len(car.Values) != 16 {
+		t.Fatalf("%d values, %+v %v", len(car.Values), car, err)
+	}
+	rs, err := r.Read([]string{"01:05"})
+	if err != nil || rs[0].Value != 90 {
+		t.Errorf("%v %v", rs, err)
+	}
+	fs, err := r.Faults()
+	if err != nil || len(fs) != 4 || fs[3].Code != "P0442" || fs[0].Kind != "Stored" {
+		t.Errorf("%+v %v", fs, err)
 	}
 }
