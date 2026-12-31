@@ -8,7 +8,7 @@ By contributing you agree that your work gets the licence of the part it belongs
 
 | Part | Licence |
 |---|---|
-| Code of the app and the website | [PolyForm Noncommercial 1.0.0](LICENSE.md) |
+| Code of the app | [PolyForm Noncommercial 1.0.0](LICENSE.md) |
 | Car data in `cars/`, and the tables with values and addresses in `internal/obd/` | [CC BY-SA 4.0](cars/LICENSE) |
 
 Only add work that you made yourself or that may be shared under these licences. GPL code and data cannot be used here, and that includes the fault descriptions of `arduino-psa-diag`.

@@ -70,7 +70,7 @@ The owner wants:
 
 WebView2 ignores the remote debugging setting. Windows UI Automation from PowerShell works; HTML ids are the automation ids.
 
-- Test with a **copy under another name** (`CANMonitorTest.exe`), so the owner's settings stay untouched.
+- Test with a **copy under another name** (`CANMonitorTest.exe`) **in the temporary folder**, so the owner's settings stay untouched. The project folder only has `CANMonitor.exe`.
 - Choose sources with a real mouse click; the automation call for lists is unreliable.
 - PowerShell does not see the difference between `$t` and `$T`. That broke test scripts several times.
 - A selection that matches nothing leaves the pick menu open and blocks the rest.
@@ -231,14 +231,14 @@ The first connection to a car stores what was found: protocol, control units, of
 
 ## Phase 4: website
 
-**Status:** built in `web/`, in plain PHP without Composer, and tested on a PC with PHP 8.3 and MariaDB 11.4. Installed on <https://obd.mr-joep.nl> on 2026-12-31. Still to do: sending mail reliably, name and address in the privacy statement, backups, and Turnstile.
+**Status:** built in its own folder `obd-web`, next to this project, with its own repository on GitHub (it was `web/` in here), in plain PHP without Composer, and tested on a PC with PHP 8.3 and MariaDB 11.4. Installed on <https://obd.mr-joep.nl> on 2026-12-31. Still to do: sending mail reliably, name and address in the privacy statement, backups, and Turnstile.
 
-Plain PHP without a framework, because it must run on Virtualmin and be easy to maintain. Put it in `web/` of the same repository.
+Plain PHP without a framework, because it must run on Virtualmin and be easy to maintain. It has its own repository.
 
 ### Structure
 
 ```text
-web/
+obd-web/
   public/            the only folder that the web server shows
     index.php        all pages go through here
     css/styles.css   all styling
@@ -458,7 +458,7 @@ A first public release is sensible after phase 5. Phases 8 and 9 must not hold i
 
 ## How to check each phase
 
-1. `go vet ./...` and `go test ./...`; for the website `php web/tests/run.php`.
+1. `go vet ./...` and `go test ./...`; for the website `php tests/run.php` in its own folder.
 2. Build: `go build -tags desktop,production -ldflags "-s -w -H windowsgui" -o CANMonitor.exe .`
 3. Operate the real window with all simulated cars. Look at a screenshot, not only at text.
 4. Then on a real car, together with the owner. Mark in `FEATURES.md` only what was really tested, and on which car.
