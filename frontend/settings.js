@@ -15,6 +15,7 @@ const DEFAULTS = {
   graphSeconds: 60,
   textSize: 100, // %
   alarmSound: true,
+  checkUpdates: true,
   devMode: false, // offer the simulated cars
 };
 let settings = { ...DEFAULTS, ...recall("settings", {}) };
@@ -40,7 +41,7 @@ function applySettings() {
 for (const key of ["language", "reconnect", "graphSeconds", "textSize"]) {
   $("set-" + key).onchange = (e) => set(key, key === "language" ? e.target.value : Number(e.target.value));
 }
-for (const key of ["autoConnect", "autoLive", "autoRecord", "awake"]) {
+for (const key of ["autoConnect", "autoLive", "autoRecord", "awake", "checkUpdates"]) {
   $("set-" + key).onchange = (e) => set(key, e.target.checked);
 }
 $("set-devMode").onchange = (e) => {
@@ -56,7 +57,7 @@ $("set-device").onchange = (e) => {
 
 function showSettings() {
   for (const key of ["language", "reconnect", "graphSeconds", "textSize"]) $("set-" + key).value = settings[key];
-  for (const key of ["autoConnect", "autoLive", "autoRecord", "awake", "devMode"]) $("set-" + key).checked = settings[key];
+  for (const key of ["autoConnect", "autoLive", "autoRecord", "awake", "devMode", "checkUpdates"]) $("set-" + key).checked = settings[key];
   const option = (id, name, text = name) => {
     const o = new Option(text, id);
     o.dataset.name = name;
@@ -223,6 +224,7 @@ setInterval(() => { if (running && settings.awake) api().StayAwake(); }, 30000);
   await useFolder(settings.folder);
   loadRecordings();
   accountStart();
+  if (settings.checkUpdates) setTimeout(checkUpdate, 3000);
   if (!recall("welcomed", false)) return showWelcome();
   if (!settings.autoConnect) return;
   if (settings.device !== "last" && $("source").value !== settings.device)

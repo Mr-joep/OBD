@@ -17,6 +17,11 @@ Everything under "Supported now" works with the simulated car. On a real car, **
 
 - Six tiles: **Live reading**, **Fault codes**, **Driving screen**, **Recordings**, **Garage** and **Settings**. A connection stays on when you go back to the start screen
 
+### Installing and updating
+
+- Installer in English and Dutch, without an administrator password
+- Looks for a new version, shows what is new, and updates itself. It only accepts installers that are signed with our key
+
 ### Clearing fault codes
 
 Tested with simulated cars only, **not on a real car yet**.

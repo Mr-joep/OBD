@@ -65,6 +65,7 @@
 </nav>
 <main>
   <section id="home">
+    <div id="update-note" role="status" hidden><span id="update-text"></span> <button id="update-open" class="primary">What is new…</button> <button id="update-later">Later</button></div>
     <button class="tile" id="tile-live">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 14l4-5"/><circle cx="12" cy="14" r="1.5"/></svg>
       <span class="tile-title">Live reading</span>
@@ -294,6 +295,8 @@
 
     <h2>About</h2>
     <div class="line">Version <span id="version"></span></div>
+    <label class="check"><input type="checkbox" id="set-checkUpdates"> Look for a new version when the app opens</label>
+    <div class="line"><button id="update-check">Look for a new version now</button></div>
     <div class="line"><button id="welcome-again">Show the introduction again</button></div>
     <div class="line"><button id="settings-reset">Reset settings</button></div>
     <p id="settings-note" role="status"></p>
@@ -371,6 +374,15 @@
   <p id="change-problem" class="bad" role="status"></p>
   <div class="bar"><button id="change-delete" class="danger">Delete</button><span class="gap"></span><button id="change-cancel">Cancel</button> <button id="change-ok" class="primary">Save</button></div>
 </dialog>
+<dialog id="update-dialog" aria-labelledby="update-title">
+  <h2 id="update-title"></h2>
+  <p id="update-about"></p>
+  <pre id="update-news" tabindex="0"></pre>
+  <p id="update-manual">You use the app without installing it, so it cannot update itself. Download the new version, or use the installer: your settings and Garage stay.</p>
+  <div id="update-busy" hidden><progress id="update-bar" max="100" aria-label="Download"></progress></div>
+  <p id="update-problem" role="status"></p>
+  <div class="bar"><span class="gap"></span><button id="update-cancel">Not now</button> <button id="update-ok" class="primary"></button></div>
+</dialog>
 <dialog id="welcome" aria-labelledby="welcome-title">
   <p id="welcome-step"></p>
   <h2 id="welcome-title" tabindex="-1"></h2>
@@ -429,6 +441,7 @@
 <script src="garage.js"></script>
 <script src="drive.js"></script>
 <script src="faults.js"></script>
+<script src="update.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

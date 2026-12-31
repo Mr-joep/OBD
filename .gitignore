@@ -5,3 +5,7 @@
 *.obdscan
 # website code 
 /web*
+# Icon and version information, made by go generate
+*.syso
+# The key for updates must never be in here
+*.key

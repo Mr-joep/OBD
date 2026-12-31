@@ -1,0 +1,97 @@
+name: Release
+run-name: Release ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, such as 0.2.0. It must be in CHANGELOG.md
+        required: true
+permissions:
+  contents: read
+concurrency: release
+env:
+  VERSION: ${{ inputs.version }}
+jobs:
+  # Runs all code of others, so it has no key and cannot change anything.
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Is this version right?
+        run: |
+          go run ./tools/release notes $env:VERSION
+          if ($LASTEXITCODE) { exit 1 }
+          if (git tag -l "v$env:VERSION") { throw "Version $env:VERSION exists already" }
+          $last = git tag -l 'v*' | ForEach-Object { [version]$_.Substring(1) } | Sort-Object | Select-Object -Last 1
+          if ($last -and [version]$env:VERSION -le $last) { throw "The last version is $last, so choose a higher one" }
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Build the program
+        run: |
+          go run github.com/tc-hib/go-winres@v0.3.3 make --in build/winres.json --arch amd64 --product-version "$env:VERSION.0" --file-version "$env:VERSION.0"
+          if ($LASTEXITCODE) { exit 1 }
+          go build -tags desktop,production -ldflags "-s -w -H windowsgui -X canmon/internal/about.Version=$env:VERSION" -o CANMonitor.exe .
+      - name: Get Inno Setup
+        run: |
+          $f = "$env:RUNNER_TEMP\inno.exe"
+          Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe -OutFile $f
+          if ((Get-FileHash $f).Hash -ne '8A5A6711C3766A6E5FB74F280BA0E3551E719CE94538D901FDBD1F8F9920B3F0') { throw 'This is not the right file' }
+          Start-Process $f '/PORTABLE=1 /CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART', "/DIR=$env:RUNNER_TEMP\inno" -Wait
+      - name: Build the installer
+        run: |
+          & "$env:RUNNER_TEMP\inno\ISCC.exe" /Qp "/DVersion=$env:VERSION" "/DOut=$pwd\out" build\installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item CANMonitor.exe out\CANMonitor-portable.exe
+      - name: Try installing and removing it
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\CAN Monitor"
+          $p = Start-Process out\CANMonitor-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode -or -not (Test-Path "$dir\CANMonitor.exe")) { throw "Installing failed ($($p.ExitCode))" }
+          $v = (Get-Item "$dir\CANMonitor.exe").VersionInfo.ProductVersion
+          if ($v -notlike "$env:VERSION*") { throw "The program says that it is version $v" }
+          Start-Process "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+          for ($i = 0; $i -lt 20 -and (Test-Path "$dir\CANMonitor.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\CANMonitor.exe") { throw 'Removing failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: out
+      - name: Sign
+        run: go run ./tools/release sign "$VERSION" out
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+      # First as a draft, so that nobody finds it halfway.
+      - name: Publish
+        run: |
+          go run ./tools/release notes "$VERSION" > notes.md
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "CAN Monitor $VERSION" --notes-file notes.md out/*
+          gh release edit "v$VERSION" --draft=false --latest
+        env:
+          GH_TOKEN: ${{ github.token }}

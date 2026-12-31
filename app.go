@@ -17,6 +17,7 @@ import (
 	"canmon/internal/monitor"
 	"canmon/internal/obd"
 	"canmon/internal/scan"
+	"canmon/internal/update"
 )
 
 // App holds the methods that the window can call.
@@ -37,6 +38,9 @@ type App struct {
 
 	scanKind    string // the adapter that was used last, under mu
 	scanBitrate int
+
+	newer    *update.Release // found by CheckUpdate, under mu
+	updating sync.Mutex
 
 	tagMu sync.Mutex // guards the file with the cars of recordings
 }
@@ -70,7 +74,10 @@ type ended struct {
 
 var errLocked = errors.New("this function is locked for the current connection")
 
-func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	a.cleanUpdates()
+}
 
 func (a *App) shutdown(context.Context) { a.Stop() }
 

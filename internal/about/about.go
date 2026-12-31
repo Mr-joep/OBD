@@ -4,6 +4,17 @@ package about
 
 const (
 	Name    = "CAN Monitor"
-	Version = "0.1.0-dev"
 	Website = "https://obd.mr-joep.nl"
+)
+
+// A release sets the version while building:
+// -ldflags "-X canmon/internal/about.Version=1.2.3"
+var Version = "0.1.0-dev"
+
+// Where updates come from, and the public key that they must be signed with.
+// See internal/update. These are variables only so that a test build can use
+// others.
+var (
+	Releases  = "https://github.com/Mr-joep/OBD/releases"
+	UpdateKey = "wPbE0kBsgIWHfyZHDf0IJw00QxFxKmVw/CieE2r2acQ="
 )

@@ -25,6 +25,12 @@ ELM327 adapters with Wi-Fi or Bluetooth LE ("BLE", "for iPhone") are not support
 
 No adapter yet? Turn on **Settings → Developer mode** and choose one of the simulated cars.
 
+## Installing
+
+Download `CANMonitor-Setup.exe` from [Releases](https://github.com/Mr-joep/OBD/releases/latest). It installs for you only, without an administrator password. Windows may warn about an unknown publisher: press **More info → Run anyway**.
+
+The app looks for a new version when it opens, and updates itself when you say so. You can turn that off in Settings. Making a release: [docs/releasing.md](docs/releasing.md).
+
 ## Connecting
 
 ### SH-C31G

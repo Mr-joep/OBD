@@ -12,6 +12,7 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      - run: go generate
       - run: go build -tags desktop,production -ldflags "-s -w -H windowsgui" -o CANMonitor.exe .
       - uses: actions/upload-artifact@v4
         with:
