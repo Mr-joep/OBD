@@ -3,9 +3,10 @@
 *.log
 # Scans have no full VIN, but do have mileage and faults.
 *.obdscan
-# website code 
-/web*
+# AI-test data test location
+/ai-test*
 # Icon and version information, made by go generate
 *.syso
 # The key for updates must never be in here
 *.key
+

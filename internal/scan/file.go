@@ -16,7 +16,7 @@ import (
 	"canmon/internal/obd"
 )
 
-// Format is the version of the file format, described in docs/scan-format.md.
+// Format is the version of the file format. Raise it when the format changes.
 const Format = 1
 
 // Ending is the end of the name of a scan file.

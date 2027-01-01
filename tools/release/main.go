@@ -100,7 +100,7 @@ func sign(version, dir string) error {
 	}
 	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(os.Getenv("UPDATE_KEY")))
 	if err != nil || len(seed) != ed25519.SeedSize {
-		return errors.New("UPDATE_KEY is missing or not right; see docs/releasing.md")
+		return errors.New("UPDATE_KEY is missing or not right")
 	}
 	key := ed25519.NewKeyFromSeed(seed)
 	b, err := os.ReadFile(filepath.Join(dir, update.Installer))
