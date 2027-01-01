@@ -145,7 +145,7 @@ func TestModuleFaults(t *testing.T) {
 		"5902FFC1008709":               {{Code: "U0100-87", Kind: "Active now"}},
 		"5902FF0299000840351350000000": {{Code: "P0299", Kind: "Stored"}}, // the second was never seen
 	} {
-		got, err := moduleFaults(elmLines{"190209": reply}, Unit{})
+		got, err := moduleFaults(elmLines{"190209": reply}, Unit{}, false)
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v %v", reply, got, err)
 		}

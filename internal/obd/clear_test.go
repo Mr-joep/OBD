@@ -62,7 +62,7 @@ func TestFaultMoments(t *testing.T) {
 		}
 		n := 0
 		for _, f := range rep.Faults {
-			if f.Code == "C0035-13" {
+			if f.Code == "4207891" {
 				n++
 				if f.When != "2026-11-03 08:15" || f.KM != 123100 {
 					t.Errorf("%s: %+v", name, f)

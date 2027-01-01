@@ -4,6 +4,9 @@
 // When and at which mileage a fault happened, for cars that tell it.
 const faultMoment = (f) => f.when ? `${day(new Date(f.when.replace(" ", "T")).getTime())}, ${f.when.slice(11)} · ${km(f.km)}` : "";
 
+// Control units of the Volkswagen Group give a number, as VCDS also shows.
+const makerNumber = (f) => /^\d+$/.test(f.code);
+
 let faultsShown = null; // the last report
 const notOnWebsite = new Set(); // codes that were looked up without a result
 
@@ -12,7 +15,7 @@ function showFaults(r) {
   const n = r.clean.length, when = r.faults.some((f) => f.when);
   const line = (unit, code, kind, happened, text) => row(when ? [unit, code, kind, happened, text] : [unit, code, kind, text]);
   $("fault-when").hidden = !when;
-  $("fault-list").tBodies[0].replaceChildren(...(r.faults.length ? r.faults.map((f) => line(f.unit, f.code, f.kind, faultMoment(f), f.text || (notOnWebsite.has(f.code) ? "No description on the website yet" : ""))) : [line("No faults found.", "", "", "", "")]));
+  $("fault-list").tBodies[0].replaceChildren(...(r.faults.length ? r.faults.map((f) => line(f.unit, f.code, f.kind, faultMoment(f), f.text || (makerNumber(f) ? "Number of Volkswagen; the app does not know its meaning yet" : notOnWebsite.has(f.code) ? "No description on the website yet" : ""))) : [line("No faults found.", "", "", "", "")]));
   $("fault-list").hidden = false;
   $("fault-note").textContent = [n ? `No faults in ${n} control ${n === 1 ? "unit" : "units"}: ${r.clean.join(", ")}.` : "", r.km > 0 ? `Mileage: ${km(r.km)}.` : "", r.note].filter(Boolean).join(" ");
   $("fault-note").hidden = !$("fault-note").textContent;
@@ -22,7 +25,7 @@ function showFaults(r) {
 
 // ---- What the codes mean: known on this PC, or looked up on the website ----
 
-const withoutText = () => [...new Set((faultsShown?.faults ?? []).filter((f) => f.code && !f.text).map((f) => f.code))];
+const withoutText = () => [...new Set((faultsShown?.faults ?? []).filter((f) => f.code && !f.text && !makerNumber(f)).map((f) => f.code))];
 
 function lookUpControls() {
   $("lookup").hidden = !withoutText().length;

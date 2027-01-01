@@ -49,7 +49,7 @@ func TestClearFaults(t *testing.T) {
 	}
 	b, _ := os.ReadFile(p.File)
 	text := string(b)
-	for _, want := range []string{"Volkswagen", "P0300", "U0100", "Engine speed: 800 rpm", "Mileage: 123456 km", "C0035-13 | Active now | 2026-11-03 08:15 at 123100 km", "Cleared:", "Faults afterwards:"} {
+	for _, want := range []string{"Volkswagen", "P0300", "U0100", "Engine speed: 800 rpm", "Mileage: 123456 km", "4207891 | Active now | 2026-11-03 08:15 at 123100 km", "Cleared:", "Faults afterwards:"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the backup misses %q:\n%s", want, text)
 		}

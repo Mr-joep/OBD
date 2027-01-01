@@ -458,11 +458,20 @@ func (r *Reader) detectList(c *Car, list []Value) error {
 		}
 	}
 	for _, v := range list {
+		if c.VAG && strings.HasPrefix(c.Engine, "R3") && perCylinder(v) {
+			continue
+		}
 		if x := v.decode(found); !math.IsNaN(x) && x >= v.low && x <= v.high {
 			c.Values = append(c.Values, v)
 		}
 	}
 	return nil
+}
+
+// perCylinder are values of which the cylinder is only known for engines with
+// four. A Skoda Fabia with three also answers for "cylinder 4".
+func perCylinder(v Value) bool {
+	return v.Group == fire || strings.HasPrefix(v.Name, "Knock sensor level") || strings.HasSuffix(v.Name, "cylinder 4")
 }
 
 // Faults reads the faults of every control unit: the standard ones, and those
@@ -521,15 +530,15 @@ func (r *Reader) Faults(progress func(string)) (FaultReport, error) {
 			name = x.name
 		}
 		progress("Reading faults: " + name)
-		fs, err := moduleFaults(r.link, x.unit)
+		fs, err := moduleFaults(r.link, x.unit, m.vag)
 		if err == nil && m.vag {
 			err = stored(r.link, x.unit, fs)
 		}
 		if errors.Is(err, ErrLost) {
 			return out, err
 		}
-		if err != nil && standard {
-			continue // already read in the standard way
+		if standard && (err != nil || m.vag && bad[name]) {
+			continue // already read in the standard way, with codes that say more
 		}
 		add(name, fs, err)
 	}

@@ -6,6 +6,8 @@ Every release needs a part here, with the version as its title. The app and the 
 
 - See **when a fault happened**, and at which mileage. For Volkswagen, Audi, Skoda, SEAT and Cupra, and only where the control unit tells it
 - The **mileage** of these cars goes into the Garage by itself when you read the fault codes. Also for newer cars of other makes that tell it
+- Fault codes of ABS, dashboard and other control units of these cars now have the same number as in VCDS. Version 0.2.0 showed a wrong code for them. The app does not know their meaning yet
+- More control units of these cars give their fault codes, such as the distance radar
 - New values for Volkswagen, Audi, Skoda, SEAT and Cupra: battery, wheel speeds, and temperatures of the dashboard and the climate control
 - Extra values for **Ford** and **Mazda**, such as tyre pressure, battery, oil and gearbox temperature
 - These new values come from public lists. Most say "not confirmed" until we have seen them on a real car. You only see what your car answers

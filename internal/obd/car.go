@@ -19,8 +19,9 @@ type Car struct {
 	Values   []Value  `json:"values"`
 }
 
-// checkedHardware are the control units on which vagValues were tested.
-var checkedHardware = map[string]bool{"05E907309": true}
+// checkedHardware are the control units on which vagValues were tested: a Golf 7
+// 1.5 TSI and a Skoda Fabia 3 1.0 TSI.
+var checkedHardware = map[string]bool{"05E907309": true, "04C907309BP": true}
 
 type maker struct {
 	name string

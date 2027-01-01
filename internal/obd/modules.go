@@ -91,7 +91,7 @@ var vagModules = append(table(plus(8), `
 742
 744 Battery charger (C6)
 746 Air conditioning (08)
-747
+747 Trailer hitch (69)
 748
 749
 74A Driver door (42)
@@ -395,18 +395,27 @@ func (r *Reader) partNumber(u Unit) string {
 
 // moduleFaults reads the faults of one control unit, with the general
 // diagnosis standard (UDS) or its forerunner (KWP2000).
-func moduleFaults(l Link, u Unit) ([]Fault, error) {
-	msg, err := requestTo(l, u, []byte{0x19, 0x02, 0x09}, 0)
-	if err == nil {
+func moduleFaults(l Link, u Unit, vag bool) ([]Fault, error) {
+	var err error
+	var refused Refused
+	// Active or stored; then only stored. The instrument cluster and the radar
+	// of a Skoda Fabia 2021 stay silent on the first one.
+	for _, which := range []byte{0x09, 0x08} {
+		var msg []byte
+		if msg, err = requestTo(l, u, []byte{0x19, 0x02, which}, 0); err != nil {
+			if errors.As(err, &refused) || errors.Is(err, ErrNoAnswer) {
+				continue
+			}
+			return nil, err
+		}
 		out := []Fault{}
 		for d := msg[min(3, len(msg)):]; len(d) >= 4; d = d[4:] {
 			if d[3]&0x0D != 0 && (d[0] != 0 || d[1] != 0) {
-				out = append(out, newModuleFault(faultCode(d[0], d[1]), d[2], d[3]))
+				out = append(out, newModuleFault([3]byte(d[:3]), d[3], vag))
 			}
 		}
 		return out, nil
 	}
-	var refused Refused
 	if !errors.As(err, &refused) {
 		return nil, err
 	}
@@ -435,11 +444,11 @@ const mostDetails = 20 // faults of one control unit
 // of the Volkswagen Group. What they do not tell stays empty.
 func stored(l Link, u Unit, fs []Fault) error {
 	for i := range fs[:min(len(fs), mostDetails)] {
-		var hi, lo, kind byte
-		if !fs[i].bytes(&hi, &lo, &kind) {
+		raw := fs[i].raw
+		if raw == ([3]byte{}) {
 			continue
 		}
-		msg, err := requestTo(l, u, []byte{0x19, 0x06, hi, lo, kind, 0xFF}, 0)
+		msg, err := requestTo(l, u, []byte{0x19, 0x06, raw[0], raw[1], raw[2], 0xFF}, 0)
 		if errors.Is(err, ErrLost) {
 			return err
 		}
@@ -453,32 +462,16 @@ func stored(l Link, u Unit, fs []Fault) error {
 	return nil
 }
 
-// bytes is the opposite of faultCode.
-func (f Fault) bytes(hi, lo, kind *byte) bool {
-	code, failure, _ := strings.Cut(f.Code, "-")
-	if len(code) != 5 {
-		return false
-	}
-	system := strings.IndexByte("PCBU", code[0])
-	n, err := strconv.ParseUint(code[1:], 16, 16)
-	if system < 0 || err != nil || n > 0x3FFF {
-		return false
-	}
-	k, _ := strconv.ParseUint("0"+failure, 16, 8)
-	*hi, *lo, *kind = byte(system<<6)|byte(n>>8), byte(n), byte(k)
-	return true
-}
-
-// moment reads the end of what is stored with a fault: 3 bytes mileage, 2
-// others, and 4 bytes date and time. Seen on a Golf 7, in the instrument
-// cluster. Other control units may have another layout, so anything that is not
+// moment reads what is stored with a fault. After the fault and its status come
+// 5 bytes with counters, 3 bytes mileage, 2 others, and 4 bytes date and time;
+// some control units add more. Seen on a Golf 7 (instrument cluster) and a
+// Skoda Fabia (radar). Others may have another layout, so anything that is not
 // plausible counts as unknown.
 func moment(msg []byte, now time.Time) (when string, km int) {
-	const size = 20
-	if len(msg) != size {
+	if len(msg) < 20 || msg[6] != 0x01 {
 		return "", 0
 	}
-	d := msg[size-9:]
+	d := msg[11:20]
 	km = int(d[0])<<16 | int(d[1])<<8 | int(d[2])
 	x := binary.BigEndian.Uint32(d[5:])
 	year, month, day, hour, minute, second := int(2000+x>>26), time.Month(x>>22&15), int(x>>17&31), int(x>>12&31), int(x>>6&63), int(x&63)
@@ -550,16 +543,26 @@ func (r *Reader) mileage(modules []module) (int, error) {
 	return 0, nil
 }
 
-func newModuleFault(code string, kind, status byte) Fault {
-	f := Fault{Code: code, Kind: "Stored"}
+// newModuleFault makes a fault of the 3 bytes that a control unit gives. The
+// Volkswagen Group uses them as a number of its own, which tools such as VCDS
+// also show. The code that belongs to it, such as U1123, is only in lists of
+// the maker: it cannot be calculated.
+func newModuleFault(raw [3]byte, status byte, vag bool) Fault {
+	f := Fault{Kind: "Stored"}
 	switch {
 	case status&0x01 != 0:
 		f.Kind = "Active now"
 	case status&0x08 == 0:
 		f.Kind = "Pending"
 	}
-	if kind != 0 {
-		f.Code += fmt.Sprintf("-%02X", kind)
+	if vag {
+		f.raw = raw
+		f.Code = fmt.Sprintf("%04d", int(raw[0])<<16|int(raw[1])<<8|int(raw[2]))
+		return f
+	}
+	f.Code = faultCode(raw[0], raw[1])
+	if raw[2] != 0 {
+		f.Code += fmt.Sprintf("-%02X", raw[2])
 	}
 	return f
 }

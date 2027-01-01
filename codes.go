@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -72,6 +73,9 @@ func (a *App) explain(r obd.FaultReport) {
 	}
 }
 
+// standardCode is a code such as P0300 or C0035-13.
+var standardCode = regexp.MustCompile(`^[PCBU][0-3][0-9A-F]{3}(-[0-9A-F]{2})?$`)
+
 // Meanings is the answer to LookUpCodes.
 type Meanings struct {
 	Texts map[string]string `json:"texts"` // "" if the website has no description
@@ -85,6 +89,9 @@ func (a *App) LookUpCodes(codes []string) (Meanings, error) {
 	maker := a.maker()
 	var ask []string
 	for _, code := range codes {
+		if !standardCode.MatchString(code) {
+			continue // a number of the maker; the website would refuse it
+		}
 		plain, _, _ := strings.Cut(code, "-")
 		if a.theCodes().Text(maker, plain) == "" && !slices.Contains(ask, plain) {
 			ask = append(ask, plain)

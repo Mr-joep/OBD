@@ -68,17 +68,26 @@ func TestMoment(t *testing.T) {
 	}
 }
 
-func TestFaultBytes(t *testing.T) {
-	for _, b := range [][3]byte{{0x90, 0x3E, 0x11}, {0x90, 0x4A, 0}, {0x40, 0x35, 0x13}, {0xC1, 0, 0x87}, {0x02, 0x99, 0}} {
-		var got [3]byte
-		if f := newModuleFault(faultCode(b[0], b[1]), b[2], 8); !f.bytes(&got[0], &got[1], &got[2]) || got != b {
-			t.Errorf("%s: % X, want % X", f.Code, got, b)
-		}
+// What the control units of a Golf 7 and a Skoda Fabia gave.
+func TestVAGNumbers(t *testing.T) {
+	link := &byUnit{replies: map[uint32]map[string]string{
+		0x757: {"190208": "59021900060608", "1906000606FF": "59060006060801060102" + "49" + "01E0DC00006AC683C0" + "71028D00190285901016197E100F02AC"},
+		0x714: {"190209": "590299 903E1108 904A0008"},
+	}}
+	radar := Unit{0x757, 0x7C1, false}
+	fs, err := moduleFaults(link, radar, true)
+	if err == nil {
+		err = stored(link, radar, fs)
 	}
-	var x byte
-	for _, code := range []string{"", "P03", "X0300", "PZZZZ", "P4300"} {
-		if (Fault{Code: code}).bytes(&x, &x, &x) {
-			t.Errorf("%q is not a code", code)
-		}
+	if err != nil || len(fs) != 1 || fs[0].Code != "1542" || fs[0].When != "2026-11-03 08:15" || fs[0].KM != 123100 {
+		t.Errorf("%+v %v", fs, err)
+	}
+	link.replies[0x714]["190209"] = strings.ReplaceAll(link.replies[0x714]["190209"], " ", "")
+	if fs, err = moduleFaults(link, Unit{0x714, 0x77E, false}, true); err != nil || len(fs) != 2 || fs[0].Code != "9453073" || fs[1].Code != "9456128" {
+		t.Errorf("%+v %v", fs, err)
+	}
+	// Silence must not look like "no faults".
+	if _, err := moduleFaults(link, Unit{0x715, 0x77F, false}, true); !errors.Is(err, ErrNoAnswer) {
+		t.Error(err)
 	}
 }

@@ -25,7 +25,7 @@ Most cars with an OBD2 port give the standard values and the fault codes of the 
 
 | Make | Extra | Tried on a real car |
 |---|---|---|
-| Volkswagen, Audi, Skoda, SEAT, Cupra | Boost, oil, torque, ignition and more | Golf 7 1.5 TSI |
+| Volkswagen, Audi, Skoda, SEAT, Cupra | Boost, oil, torque, ignition and more | Golf 7 1.5 TSI, Skoda Fabia 3 1.0 TSI |
 | Peugeot, Citroën, DS, newer Opel | Turbo, particulate filter, AdBlue and more | Opel Vivaro 2023 diesel, engine idling |
 | Honda hybrids | Hybrid battery | Civic Hybrid 2008 |
 | Ford | Tyre pressure, battery, temperatures and more | Not yet, from public lists |

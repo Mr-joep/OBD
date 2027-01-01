@@ -52,7 +52,7 @@ func Allowed(req []byte) bool {
 		return true // current values, one or several
 	case string(req) == "\x3E\x00":
 		return true // "is anyone there?"
-	case string(req) == "\x19\x02\x09", string(req) == "\x18\x02\xFF\x00", string(req) == "\x17\xFF\x00":
+	case string(req) == "\x19\x02\x09", string(req) == "\x19\x02\x08", string(req) == "\x18\x02\xFF\x00", string(req) == "\x17\xFF\x00":
 		return true // list of faults; clearing is 14: not here
 	case len(req) == 6 && req[0] == 0x19 && req[1] == 0x06 && req[5] == 0xFF:
 		return true // what was stored with one fault
@@ -134,8 +134,9 @@ type Fault struct {
 	Text string `json:"text"` // filled in by the program; here only why a unit was not read
 	// What the control unit stored with the fault, by its own clock. Empty if
 	// it is not known.
-	When string `json:"when,omitempty"` // such as "2026-12-19 19:46"
-	KM   int    `json:"km,omitempty"`
+	When string  `json:"when,omitempty"` // such as "2026-12-19 19:46"
+	KM   int     `json:"km,omitempty"`
+	raw  [3]byte // only of the Volkswagen Group: as the control unit gave it
 }
 
 // Same tells whether it is the same fault, whatever its description is.
