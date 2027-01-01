@@ -10,6 +10,8 @@ import (
 type part struct {
 	id   uint16
 	size int
+	// open means that size is the least, and the value gets all that follows.
+	open bool
 }
 
 // Value describes a live value. All its parts come from one request, so they
@@ -34,11 +36,11 @@ type Value struct {
 }
 
 func std(pid uint8, size int, name, unit, group string, calc func([]byte) float64) Value {
-	return Value{ID: fmt.Sprintf("01:%02X", pid), Name: name, Unit: unit, Group: group, mode: 0x01, parts: []part{{uint16(pid), size}}, calc: calc}
+	return Value{ID: fmt.Sprintf("01:%02X", pid), Name: name, Unit: unit, Group: group, mode: 0x01, parts: []part{{id: uint16(pid), size: size}}, calc: calc}
 }
 
 func vag(id uint16, size int, name, unit, group string, low, high float64, calc func([]byte) float64) Value {
-	return Value{ID: fmt.Sprintf("22:%04X", id), Name: name, Unit: unit, Group: group, mode: 0x22, parts: []part{{id, size}}, calc: calc, low: low, high: high}
+	return Value{ID: fmt.Sprintf("22:%04X", id), Name: name, Unit: unit, Group: group, mode: 0x22, parts: []part{{id: id, size: size}}, calc: calc, low: low, high: high}
 }
 
 func finer(id string, v Value) Value {
@@ -52,7 +54,7 @@ func unsure(v Value, warning string) Value {
 }
 
 const (
-	notConfirmed = "Not confirmed: meaning and cylinder number may be wrong"
+	notConfirmed = "Not confirmed: cylinders 2, 3 and 4 may be in another order"
 	noScale      = "Scale unknown: only compare the cylinders with each other"
 )
 
@@ -104,7 +106,7 @@ var values = []Value{
 	std(0x63, 2, "Reference torque", "Nm", engine, ab),
 	std(0x1F, 2, "Time since engine start", "s", engine, ab),
 
-	{ID: "boost-map", Name: "Boost, from intake manifold", Unit: "bar", Group: turbo, mode: 0x01, parts: []part{{0x0B, 1}, {0x33, 1}},
+	{ID: "boost-map", Name: "Boost, from intake manifold", Unit: "bar", Group: turbo, mode: 0x01, parts: []part{{id: 0x0B, size: 1}, {id: 0x33, size: 1}},
 		calc: func(d []byte) float64 { return (float64(d[0]) - float64(d[1])) / 100 }},
 	std(0x0B, 1, "Intake manifold pressure", "kPa", turbo, a),
 	std(0x33, 1, "Outside air pressure", "kPa", turbo, a),
@@ -171,7 +173,7 @@ var values = []Value{
 // 05E907309) at idle, where they agreed with the standard values as far as
 // there is one to compare with.
 var vagValues = []Value{
-	{ID: "boost", Name: "Boost pressure", Unit: "bar", Group: turbo, mode: 0x22, parts: []part{{0x11F0, 2}, {0xF433, 1}}, low: -1, high: 3,
+	{ID: "boost", Name: "Boost pressure", Unit: "bar", Group: turbo, mode: 0x22, parts: []part{{id: 0x11F0, size: 2}, {id: 0xF433, size: 1}}, low: -1, high: 3,
 		calc: func(d []byte) float64 { return (ab(d)/128 - float64(d[2])) / 100 }},
 	vag(0x11F0, 2, "Boost pressure, absolute", "kPa", turbo, 40, 400, times(1./128, ab)),
 	vag(0x11DD, 2, "Intake manifold pressure, requested", "kPa", turbo, 0, 400, times(1./128, ab)),
@@ -214,8 +216,9 @@ var vagValues = []Value{
 
 	// Standard value 0E, but in the same request as the knock values.
 	vag(0xF40E, 1, "Ignition timing, cylinder 1", "° before TDC", knock, -64, 64, func(d []byte) float64 { return a(d)/2 - 64 }),
-	// Not confirmed: four single bytes in a row, 0 at idle. The public lists
-	// call the last one knock retard; most say cylinder 4, some cylinder 2.
+	// One byte per cylinder: an engine with three has 10E2 to 10E4 only. A VCDS
+	// log of the same Golf under load has the same steps of 0.75 degrees. Only
+	// the order is not certain: other values of this engine go 1, 3, 4, 2.
 	unsure(vag(0x10E2, 1, "Knock retard, cylinder 1", "°", knock, -96, 96, knockRetard), notConfirmed),
 	unsure(vag(0x10E3, 1, "Knock retard, cylinder 2", "°", knock, -96, 96, knockRetard), notConfirmed),
 	unsure(vag(0x10E4, 1, "Knock retard, cylinder 3", "°", knock, -96, 96, knockRetard), notConfirmed),
@@ -242,7 +245,7 @@ var vagValues = []Value{
 }
 
 func find(id string) (Value, bool) {
-	for _, list := range [][]Value{values, vagValues, hondaValues, psaValues, vagUnitValues, fordValues, mazdaValues} {
+	for _, list := range append([][]Value{values, vagValues, hondaValues, psaValues}, publicLists...) {
 		for _, v := range list {
 			if v.ID == id {
 				return v, true

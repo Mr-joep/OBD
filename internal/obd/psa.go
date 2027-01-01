@@ -34,7 +34,7 @@ var psaValues = []Value{
 	psa(0xD4E2, 2, "Engine friction torque", "Nm", engine, 0, 500, times(1./16, ab)),
 	psa(0xD728, 2, "Alternator torque", "Nm", body, -200, 200, times(1./16, signed)),
 
-	{ID: "psa:boost", Name: "Boost pressure", Unit: "bar", Group: turbo, mode: 0x22, in: psaEngine, parts: []part{{0xD4D9, 2}, {0xD465, 2}}, low: -1, high: 3,
+	{ID: "psa:boost", Name: "Boost pressure", Unit: "bar", Group: turbo, mode: 0x22, in: psaEngine, parts: []part{{id: 0xD4D9, size: 2}, {id: 0xD465, size: 2}}, low: -1, high: 3,
 		calc: func(d []byte) float64 { return (ab(d) - ab(d[2:])) / 1000 }},
 	psa(0xD4D9, 2, "Boost pressure, absolute", "mbar", turbo, 300, 4500, ab),
 	psa(0xD556, 2, "Boost pressure, requested (absolute)", "mbar", turbo, 0, 4500, ab),

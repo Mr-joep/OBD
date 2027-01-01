@@ -153,7 +153,7 @@ func (r *Reader) KnownIdentifiers(t Target) []uint16 {
 		add(hondaValues)
 	}
 	for _, v := range publicValues(m) {
-		if publicUnits[v.in] == t.Unit {
+		if publicUnits[v.in] == t.Unit && v.mode == 0x22 {
 			add([]Value{v})
 		}
 	}

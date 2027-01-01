@@ -4,13 +4,14 @@ import (
 	"encoding/hex"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func TestTables(t *testing.T) {
 	seen := map[string]bool{}
-	for _, v := range append(append(append([]Value{}, values...), vagValues...), append(append(append(append([]Value{}, hondaValues...), psaValues...), vagUnitValues...), append(append([]Value{}, fordValues...), mazdaValues...)...)...) {
+	for _, v := range append(append(append([]Value{}, values...), vagValues...), append(append([]Value{}, hondaValues...), append(psaValues, slices.Concat(publicLists...)...)...)...) {
 		n := 0
 		for _, p := range v.parts {
 			n += p.size

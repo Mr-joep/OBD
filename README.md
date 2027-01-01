@@ -31,6 +31,10 @@ Most cars with an OBD2 port give the standard values and the fault codes of the 
 | Honda hybrids | Hybrid battery | Civic Hybrid 2008 |
 | Ford | Tyre pressure, battery, temperatures and more | Not yet, from public lists |
 | Mazda | Tyre pressure, oil and more | Not yet, from public lists |
+| Hyundai, Kia | Tyre pressure, oil, gearbox, battery of hybrids and more | Not yet, from public lists |
+| Toyota, Lexus | Wheel speeds, fuel, battery and more | Not yet, from public lists |
+| Renault, Dacia | Oil, boost, torque and more | Not yet, from public lists |
+| Nissan | Tyre pressure, oil temperature | Not yet, from public lists |
 
 Look up your own car on [Supported cars](https://obd.mr-joep.nl/supported).
 

@@ -76,7 +76,7 @@ const idle = 1500
 // engine really is off.
 func (r *Reader) ClearChecks(idling bool) (checks []Check, off bool, err error) {
 	ask := func(pid uint16, size int) ([]byte, error) {
-		got, err := r.request(Unit{}, 0x01, []part{{pid, size}}, true)
+		got, err := r.request(Unit{}, 0x01, []part{{id: pid, size: size}}, true)
 		var refused Refused
 		if errors.As(err, &refused) || errors.Is(err, ErrNoAnswer) {
 			return nil, nil

@@ -42,7 +42,7 @@ const (
 )
 
 func public(id, in string, did uint16, size int, name, unit, group string, low, high float64, calc func([]byte) float64) Value {
-	return Value{ID: id, Name: name, Unit: unit, Group: group, Warning: fromList, mode: 0x22, in: in, parts: []part{{did, size}}, alone: true, calc: calc, low: low, high: high}
+	return Value{ID: id, Name: name, Unit: unit, Group: group, Warning: fromList, mode: 0x22, in: in, parts: []part{{did, size, true}}, alone: true, calc: calc, low: low, high: high}
 }
 
 func plusTo(x float64, f func([]byte) float64) func([]byte) float64 {
@@ -70,7 +70,7 @@ func left(id string, interval, used uint16, name, unit string, step float64) Val
 		}
 		return (ab(d) - ab(d[2:])) * step
 	})
-	v.parts = append(v.parts, part{used, 2})
+	v.parts = []part{{id: interval, size: 2}, {id: used, size: 2}}
 	return v
 }
 
@@ -151,6 +151,14 @@ func publicValues(m maker) []Value {
 		return fordValues
 	case m.name == "Mazda":
 		return mazdaValues
+	case m.name == "Hyundai" || m.name == "Kia":
+		return hyundaiValues
+	case m.name == "Toyota":
+		return toyotaValues
+	case m.name == "Renault" || m.name == "Dacia":
+		return renaultValues
+	case m.name == "Nissan":
+		return nissanValues
 	}
 	return nil
 }
@@ -163,14 +171,30 @@ func (r *Reader) detectPublic(c *Car, list []Value) error {
 		return nil // all addresses are for 11-bit CAN
 	}
 	answered, silent := map[string]bool{}, map[string]bool{}
+	type question struct {
+		in   string
+		mode byte
+		id   uint16
+	}
+	blocks := map[question]map[uint16][]byte{} // several values may be in one reply
+	offer := func(v Value, got map[uint16][]byte) {
+		if x := v.decode(got); !math.IsNaN(x) && x >= v.low && x <= v.high {
+			c.Values = append(c.Values, v)
+		}
+	}
 	for _, v := range list {
 		if silent[v.in] {
 			continue
 		}
-		got, err := r.request(publicUnits[v.in], 0x22, v.parts, false)
+		q := question{v.in, v.mode, v.parts[0].id}
+		if got, ok := blocks[q]; ok && len(v.parts) == 1 {
+			offer(v, got)
+			continue
+		}
+		got, err := r.request(publicUnits[v.in], v.mode, v.parts, false)
 		if errors.Is(err, ErrNoAnswer) && !answered[v.in] {
 			time.Sleep(20 * time.Millisecond)
-			got, err = r.request(publicUnits[v.in], 0x22, v.parts, false)
+			got, err = r.request(publicUnits[v.in], v.mode, v.parts, false)
 		}
 		var refused Refused
 		switch {
@@ -182,9 +206,10 @@ func (r *Reader) detectPublic(c *Car, list []Value) error {
 		default:
 			return err
 		}
-		if x := v.decode(got); !math.IsNaN(x) && x >= v.low && x <= v.high {
-			c.Values = append(c.Values, v)
+		if len(v.parts) == 1 {
+			blocks[q] = got
 		}
+		offer(v, got)
 	}
 	return nil
 }

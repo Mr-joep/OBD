@@ -2,6 +2,20 @@
 
 Every release needs a part here, with the version as its title. The app and the website show this text, so write it for users.
 
+## 0.4.0
+
+Extra values for more makes. They come from public lists, so they say "not confirmed" until we have seen them on a real car. You only see what your car answers.
+
+- **Hyundai** and **Kia**: tyre pressure and temperature, oil, gearbox, boost, wheel speeds, and cabin and outside temperature
+- **Hyundai** and **Kia** hybrids: charge, power, temperature and health of the big battery
+- **Toyota** and **Lexus**: wheel speeds, fuel in litres, battery, cabin and outside temperature
+- **Renault** and **Dacia**: oil, coolant, boost, torque, air conditioning and alternator
+- **Nissan**: tyre pressure, oil and outside temperature
+- The mileage of Hyundai, Kia and European Nissans goes into the Garage by itself
+- The app recognises more cars by their VIN
+
+Do you have one of these cars? Send us a scan, so that we can confirm the values.
+
 ## 0.3.0
 
 - See **when a fault happened**, and at which mileage. For Volkswagen, Audi, Skoda, SEAT and Cupra, and only where the control unit tells it

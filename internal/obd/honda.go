@@ -9,7 +9,7 @@ const hybrid = "Hybrid battery"
 
 func honda(id string, block uint16, name, unit string, low, high float64, warning string, calc func(b []byte) float64) Value {
 	return Value{ID: "honda:" + id, Name: name, Unit: unit, Group: hybrid, Warning: warning, mode: 0x22, in: hybridUnit,
-		parts: []part{{block, 36}}, calc: calc, low: low, high: high}
+		parts: []part{{id: block, size: 36}}, calc: calc, low: low, high: high}
 }
 
 const (

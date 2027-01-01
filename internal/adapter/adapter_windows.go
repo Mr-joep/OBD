@@ -66,6 +66,7 @@ const (
 	simELM    = "sim-elm"
 	simCivic  = "sim-civic"
 	simVivaro = "sim-vivaro"
+	simKia    = "sim-kia"
 	simParked = "sim-parked"
 	simIdling = "sim-idling"
 )
@@ -103,6 +104,7 @@ func List() ([]Info, error) {
 		Info{simELM, "Simulated car via ELM327", ELM327},
 		Info{simCivic, "Simulated Honda hybrid via ELM327", ELM327},
 		Info{simVivaro, "Simulated Opel diesel van via ELM327", ELM327},
+		Info{simKia, "Simulated Kia hybrid via ELM327", ELM327},
 		Info{simParked, "Simulated parked car, engine off, via ELM327", ELM327},
 		Info{simIdling, "Simulated parked car, engine idling, via ELM327", ELM327})
 	return out, errors.Join(err1, err2, err3)
@@ -131,7 +133,7 @@ func openELM(p io.ReadWriteCloser) (*Connection, error) {
 // Open opens a source by its Info ID.
 func Open(id string, bitrate int, listenOnly bool) (*Connection, error) {
 	kind, name, _ := strings.Cut(id, ":")
-	if (kind == simELM || kind == simCivic || kind == simVivaro || kind == simParked || kind == simIdling || strings.HasPrefix(kind, "elm-")) && listenOnly {
+	if (kind == simELM || kind == simCivic || kind == simVivaro || kind == simKia || kind == simParked || kind == simIdling || strings.HasPrefix(kind, "elm-")) && listenOnly {
 		return nil, errors.New("an ELM327 cannot listen only; it works by asking the car")
 	}
 	bus := func(k Kind, b can.Bus, err error) (*Connection, error) {
@@ -147,6 +149,8 @@ func Open(id string, bitrate int, listenOnly bool) (*Connection, error) {
 		return openELM(sim.NewELM())
 	case simCivic:
 		return openELM(sim.NewCivicELM())
+	case simKia:
+		return openELM(sim.NewKiaELM())
 	case simVivaro:
 		return openELM(sim.NewVivaroELM())
 	case simParked, simIdling:

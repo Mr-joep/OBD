@@ -51,6 +51,8 @@ func Allowed(req []byte) bool {
 		return req[0] == 0x03 || req[0] == 0x07 || req[0] == 0x0A
 	case len(req) >= 2 && len(req) <= 1+maxPIDs && req[0] == 0x01:
 		return true // current values, one or several
+	case len(req) == 2 && req[0] == 0x21:
+		return readable21[req[1]] // some values of Toyota
 	case string(req) == "\x3E\x00":
 		return true // "is anyone there?"
 	case string(req) == "\x19\x02\x09", string(req) == "\x19\x02\x08", string(req) == "\x18\x02\xFF\x00", string(req) == "\x17\xFF\x00":
@@ -72,14 +74,30 @@ func Allowed(req []byte) bool {
 
 // readable holds every identifier that may be read with service 22.
 var readable = func() map[uint16]bool {
-	m := map[uint16]bool{0xF080: true, vagOdometer: true, vagEngineOdometer: true, fordOdometer: true, 0x2243: true, signDate: true, signShop: true} // who a PSA control unit is, and the mileage
+	m := map[uint16]bool{0xF080: true, vagOdometer: true, vagEngineOdometer: true, fordOdometer: true, niOdometer: true, 0x2243: true, signDate: true, signShop: true} // who a PSA control unit is, and the mileage
 	for _, d := range identifiers {
 		m[d.did] = true
 	}
-	for _, list := range [][]Value{vagValues, hondaValues, psaValues, vagUnitValues, fordValues, mazdaValues} {
+	for _, list := range append([][]Value{vagValues, hondaValues, psaValues}, publicLists...) {
 		for _, v := range list {
+			if v.mode != 0x22 {
+				continue
+			}
 			for _, p := range v.parts {
 				m[p.id] = true
+			}
+		}
+	}
+	return m
+}()
+
+// readable21 holds what may be read with service 21.
+var readable21 = func() map[byte]bool {
+	m := map[byte]bool{}
+	for _, list := range publicLists {
+		for _, v := range list {
+			if v.mode == 0x21 {
+				m[byte(v.parts[0].id)] = true
 			}
 		}
 	}

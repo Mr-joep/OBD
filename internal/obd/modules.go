@@ -512,10 +512,10 @@ const (
 // mileage asks the car how far it has driven; 0 if it does not tell.
 func (r *Reader) mileage(modules []module) (int, error) {
 	r.mu.Lock()
-	standard, m := r.odometer, r.make
+	standard, m, vin := r.odometer, r.make, r.vin
 	r.mu.Unlock()
 	if standard { // newer cars, in steps of 0.1 km
-		got, err := r.request(Unit{}, 0x01, []part{{0xA6, 4}}, true)
+		got, err := r.request(Unit{}, 0x01, []part{{id: 0xA6, size: 4}}, true)
 		if errors.Is(err, ErrLost) {
 			return 0, err
 		}
@@ -536,6 +536,16 @@ func (r *Reader) mileage(modules []module) (int, error) {
 		places = []place{{0x714, vagOdometer, 3}, {0x7E0, vagEngineOdometer, 4}}
 	case m.name == "Ford" || m.name == "Mazda":
 		places = []place{{0x7E0, fordOdometer, 3}}
+	case m.name == "Nissan" && (strings.HasPrefix(vin, "SJN") || strings.HasPrefix(vin, "VSK")):
+		places = []place{{0x743, niOdometer, 3}} // the American ones count in miles
+	case m.name == "Hyundai" || m.name == "Kia":
+		msg, err := requestTo(r.link, publicUnits[hyDash], []byte{0x22, hyOdometer >> 8, hyOdometer & 0xFF}, 0)
+		if errors.Is(err, ErrLost) {
+			return 0, err
+		}
+		if err == nil && len(msg) > 3 && plausibleKM(hyMileage(msg[3:])) {
+			return hyMileage(msg[3:]), nil
+		}
 	}
 	for _, x := range places {
 		at := slices.IndexFunc(modules, func(m module) bool { return m.unit.Request == x.request })

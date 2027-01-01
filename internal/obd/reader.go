@@ -157,6 +157,10 @@ func split(mode byte, b []byte, parts []part) map[uint16][]byte {
 		if i < 0 || out[id] != nil || len(b) < n+parts[i].size {
 			break
 		}
+		if parts[i].open {
+			out[id] = b[n:]
+			break
+		}
 		out[id] = b[n : n+parts[i].size]
 		b = b[n+parts[i].size:]
 	}
@@ -167,7 +171,7 @@ func split(mode byte, b []byte, parts []part) map[uint16][]byte {
 func (v Value) decode(have map[uint16][]byte) float64 {
 	var d []byte
 	for _, p := range v.parts {
-		if have[p.id] == nil {
+		if len(have[p.id]) < p.size || have[p.id] == nil {
 			return math.NaN()
 		}
 		d = append(d, have[p.id]...)
@@ -178,7 +182,7 @@ func (v Value) decode(have map[uint16][]byte) float64 {
 func union(to, add []part) []part {
 	to = slices.Clone(to)
 	for _, p := range add {
-		if !slices.Contains(to, p) {
+		if !slices.ContainsFunc(to, func(q part) bool { return q == p || p.open && q.open && q.id == p.id }) {
 			to = append(to, p)
 		}
 	}
@@ -206,8 +210,12 @@ next:
 			most = r.dids
 		}
 		for _, g := range gs {
-			if v.alone {
-				break
+			if v.alone { // only together with what is in the same reply
+				if g.mode == v.mode && g.in == v.in && len(v.parts) == 1 && len(g.parts) == 1 && g.parts[0].open && g.parts[0].id == v.parts[0].id {
+					g.ids = append(g.ids, id)
+					continue next
+				}
+				continue
 			}
 			if u := union(g.parts, v.parts); g.mode == v.mode && g.in == v.in && len(u) <= most {
 				g.parts, g.ids = u, append(g.ids, id)
@@ -264,7 +272,7 @@ func (r *Reader) Read(ids []string) ([]Reading, error) {
 	}
 	var have map[uint16][]byte
 	var err error
-	most := map[byte]int{0x01: maxPIDs, 0x22: maxDIDs}[vs[0].mode]
+	most := map[byte]int{0x01: maxPIDs, 0x21: 1, 0x22: maxDIDs}[vs[0].mode]
 	if len(parts) <= most && (len(parts) == 1 || r.pids > 1 && vs[0].mode == 0x01 || r.dids > 1 && vs[0].mode == 0x22) {
 		have, err = r.request(u, vs[0].mode, parts, !vs[0].alone)
 	}
@@ -324,7 +332,7 @@ func (r *Reader) Read(ids []string) ([]Reading, error) {
 func (r *Reader) supported() (map[uint16]bool, error) {
 	have := map[uint16]bool{}
 	for base := 0; base <= 0xC0; base += 0x20 {
-		got, err := r.request(Unit{}, 0x01, []part{{uint16(base), 4}}, true)
+		got, err := r.request(Unit{}, 0x01, []part{{id: uint16(base), size: 4}}, true)
 		var refused Refused
 		if base > 0 && errors.As(err, &refused) {
 			break
