@@ -22,6 +22,7 @@ type clearing struct {
 	until  time.Time
 	file   string
 	before obd.FaultReport
+	units  []string // the ones that were agreed on
 }
 
 const permission = 5 * time.Minute
@@ -36,7 +37,7 @@ type ClearPlan struct {
 	File   string          `json:"file"`   // the backup
 }
 
-// clearable returns the faults that the standard way can clear. Permanent ones
+// clearable returns the faults of these control units that can be cleared. Permanent ones
 // only go away by themselves, after the car has tested the repair.
 func clearable(r obd.FaultReport, units []string) []obd.Fault {
 	out := []obd.Fault{}
@@ -61,9 +62,17 @@ func (a *App) PrepareClear() (out ClearPlan, err error) {
 		a.explain(out.Report)
 		a.keepFaults(c.reader.VIN(), out.Report, "")
 		out.Clears = clearable(out.Report, c.reader.ClearUnits())
+		others := clearable(out.Report, c.reader.ClearModules())
 		a.progress("Checking whether the car is ready…")
-		if out.Checks, err = c.reader.ClearChecks(); err != nil {
+		var off bool
+		if out.Checks, off, err = c.reader.ClearChecks(len(others) > 0); err != nil {
 			return err
+		}
+		if len(others) > 0 {
+			if !off { // the codes of the engine need an engine that is off
+				out.Clears = []obd.Fault{}
+			}
+			out.Clears = append(out.Clears, others...)
 		}
 		if len(out.Clears) == 0 {
 			out.Why = "There is nothing that the app can clear."
@@ -85,7 +94,11 @@ func (a *App) PrepareClear() (out ClearPlan, err error) {
 		}
 		out.Token = rand.Text()
 		a.mu.Lock()
-		c.clear = &clearing{out.Token, time.Now().Add(permission), out.File, out.Report}
+		var units []string
+		for _, f := range out.Clears {
+			units = append(units, f.Unit)
+		}
+		c.clear = &clearing{out.Token, time.Now().Add(permission), out.File, out.Report, units}
 		a.mu.Unlock()
 		return nil
 	})
@@ -105,8 +118,11 @@ func faultLines(fs []obd.Fault) string {
 
 // moment is when a fault happened, or "".
 func moment(f obd.Fault) string {
-	if f.When == "" {
+	switch {
+	case f.KM == 0:
 		return ""
+	case f.When == "":
+		return fmt.Sprintf("at %d km", f.KM)
 	}
 	return fmt.Sprintf("%s at %d km", f.When, f.KM)
 }
@@ -175,7 +191,7 @@ func (a *App) ClearFaults(token string) (out ClearResult, err error) {
 		}
 		out.File = p.file
 		a.progress("Clearing the fault codes…")
-		problems, err := c.reader.Clear()
+		problems, err := c.reader.Clear(p.units)
 		out.Problems = append([]string{}, problems...)
 		if errors.Is(err, obd.ErrNotReady) {
 			note(p.file, "Not cleared: "+err.Error())

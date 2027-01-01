@@ -73,7 +73,7 @@ var vagModules = append(table(plus(8), `
 70E Central electrics (09)
 70F
 710 Gateway (19)
-711
+711 Immobilizer (25)
 712 Steering assist (44)
 713 Brakes, ABS and ESP (03)
 714 Instrument cluster (17)
@@ -393,6 +393,20 @@ func (r *Reader) partNumber(u Unit) string {
 	return s
 }
 
+const busy = 0x21 // "ask again later"
+
+// patient asks again while a control unit says that it is busy. The airbag of a
+// Caddy does that for its faults.
+func patient(l Link, u Unit, req []byte) ([]byte, error) {
+	for try := 0; ; try++ {
+		msg, err := requestTo(l, u, req, 0)
+		if err != (Refused{busy}) || try >= 12 {
+			return msg, err
+		}
+		time.Sleep(2 * waits.Present)
+	}
+}
+
 // moduleFaults reads the faults of one control unit, with the general
 // diagnosis standard (UDS) or its forerunner (KWP2000).
 func moduleFaults(l Link, u Unit, vag bool) ([]Fault, error) {
@@ -402,7 +416,7 @@ func moduleFaults(l Link, u Unit, vag bool) ([]Fault, error) {
 	// of a Skoda Fabia 2021 stay silent on the first one.
 	for _, which := range []byte{0x09, 0x08} {
 		var msg []byte
-		if msg, err = requestTo(l, u, []byte{0x19, 0x02, which}, 0); err != nil {
+		if msg, err = patient(l, u, []byte{0x19, 0x02, which}); err != nil {
 			if errors.As(err, &refused) || errors.Is(err, ErrNoAnswer) {
 				continue
 			}
@@ -410,7 +424,7 @@ func moduleFaults(l Link, u Unit, vag bool) ([]Fault, error) {
 		}
 		out := []Fault{}
 		for d := msg[min(3, len(msg)):]; len(d) >= 4; d = d[4:] {
-			if d[3]&0x0D != 0 && (d[0] != 0 || d[1] != 0) {
+			if d[3]&0x0D != 0 && (d[0] != 0 || d[1] != 0 || vag && d[2] != 0) { // a number can be small
 				out = append(out, newModuleFault([3]byte(d[:3]), d[3], vag))
 			}
 		}
@@ -473,6 +487,9 @@ func moment(msg []byte, now time.Time) (when string, km int) {
 	}
 	d := msg[11:20]
 	km = int(d[0])<<16 | int(d[1])<<8 | int(d[2])
+	if d[4] == 1 && plausibleKM(km) {
+		return "", km // older cars, such as a Caddy of 2018, have a counter instead of a date
+	}
 	x := binary.BigEndian.Uint32(d[5:])
 	year, month, day, hour, minute, second := int(2000+x>>26), time.Month(x>>22&15), int(x>>17&31), int(x>>12&31), int(x>>6&63), int(x&63)
 	t := time.Date(year, month, day, hour, minute, second, 0, now.Location())
@@ -585,4 +602,7 @@ type FaultReport struct {
 	Clean  []string `json:"clean"` // control units without faults
 	Note   string   `json:"note"`
 	KM     int      `json:"km"` // mileage of the car; 0 if it does not tell
+	// Service has the values of the group Service by the end of their ID, such
+	// as "inspection-days-left". Empty if the car does not tell.
+	Service map[string]int `json:"service"`
 }

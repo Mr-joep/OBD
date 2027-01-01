@@ -23,7 +23,7 @@ func TestClearFaults(t *testing.T) {
 		t.Error("cleared without permission")
 	}
 	p, err := a.PrepareClear()
-	if err != nil || p.Token == "" || len(p.Clears) != 2 || len(p.Report.Faults) != 3 {
+	if err != nil || p.Token == "" || len(p.Clears) != 3 || len(p.Report.Faults) != 3 {
 		t.Fatalf("%+v %v", p, err)
 	}
 	for _, token := range []string{"", "wrong"} {
@@ -41,7 +41,7 @@ func TestClearFaults(t *testing.T) {
 	}
 	p, _ = a.PrepareClear()
 	r, err := a.ClearFaults(p.Token)
-	if err != nil || len(r.Gone) != 1 || r.Gone[0].Code != "P0300" || len(r.Report.Faults) != 2 || len(r.Problems) != 0 {
+	if err != nil || len(r.Gone) != 2 || r.Gone[0].Code != "P0300" || r.Gone[1].Code != "4207891" || len(r.Report.Faults) != 1 || len(r.Problems) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if _, err := a.ClearFaults(p.Token); err == nil {
@@ -64,7 +64,7 @@ func TestClearFaults(t *testing.T) {
 }
 
 func TestClearNotPossible(t *testing.T) {
-	for id, why := range map[string]string{"sim-idling": "not ready", "sim-elm": "not ready"} {
+	for id, why := range map[string]string{"sim-elm": "not ready"} {
 		a := testApp(t)
 		if _, err := a.StartLive(id, 500000, false); err != nil {
 			t.Fatal(err)
@@ -77,6 +77,20 @@ func TestClearNotPossible(t *testing.T) {
 		}
 		a.Stop()
 	}
+	// With the engine idling only the brakes, not the engine.
+	b := testApp(t)
+	if _, err := b.StartLive("sim-idling", 500000, false); err != nil {
+		t.Fatal(err)
+	}
+	b.Car()
+	p, err := b.PrepareClear()
+	if err != nil || p.Token == "" || len(p.Clears) != 1 || p.Clears[0].Code != "4207891" {
+		t.Errorf("%+v %v", p, err)
+	}
+	if r, err := b.ClearFaults(p.Token); err != nil || len(r.Gone) != 1 || len(r.Report.Faults) != 2 || len(r.Problems) != 0 {
+		t.Errorf("%+v %v", r, err)
+	}
+	b.Stop()
 	// No backup, no clearing.
 	a := testApp(t)
 	if _, err := a.StartLive("sim-parked", 500000, false); err != nil {

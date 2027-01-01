@@ -68,6 +68,7 @@ function controls() {
   for (const id of ["tab-car", "tab-diagnose", "tab-drive"]) lock(id, !now.requests, "Locked: turn off Listen only to ask the car for data.");
   for (const id of ["choose", "live", "faults", "identify", "clear-open"]) lock(id, !running || !now.requests || scanning, scanning ? "A scan is running." : "Press Connect first.");
   lookUpControls();
+  serviceControls();
   scanControls();
   if (areaOf(view) === "live" && !now.traffic && (view === "ids" || view === "trace")) setView("car");
   if (areaOf(view) === "live" && !now.requests && view === "car") setView("ids");
@@ -385,7 +386,7 @@ function clearCar() {
     $(id).hidden = true;
     $(id).tBodies[0].replaceChildren();
   }
-  $("fault-note").hidden = $("clear-result").hidden = true;
+  $("fault-note").hidden = $("clear-result").hidden = $("service").hidden = $("service-result").hidden = $("service-undo").hidden = true;
   faultsShown = null;
   showGauges();
   carStatus("");
@@ -487,7 +488,7 @@ function removeValue(id) {
   carStatus("No values left. Press Choose values… to pick some.");
 }
 
-const GROUPS = ["Engine", "Ignition and knock", "Turbo and air", "Oil", "Temperatures", "Fuel and exhaust", "Misfires and early ignition", "Hybrid battery", "Diesel exhaust and AdBlue", "Battery and vehicle", "Wheels and tyres", "Climate", "Throttle and pedal", "Other"];
+const GROUPS = ["Engine", "Ignition and knock", "Turbo and air", "Oil", "Temperatures", "Fuel and exhaust", "Misfires and early ignition", "Hybrid battery", "Diesel exhaust and AdBlue", "Battery and vehicle", "Wheels and tyres", "Climate", "Service", "Throttle and pedal", "Other"];
 
 async function openPicker() {
   const s = session;

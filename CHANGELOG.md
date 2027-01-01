@@ -7,8 +7,12 @@ Every release needs a part here, with the version as its title. The app and the 
 - See **when a fault happened**, and at which mileage. For Volkswagen, Audi, Skoda, SEAT and Cupra, and only where the control unit tells it
 - The **mileage** of these cars goes into the Garage by itself when you read the fault codes. Also for newer cars of other makes that tell it
 - Fault codes of ABS, dashboard and other control units of these cars now have the same number as in VCDS. Version 0.2.0 showed a wrong code for them. The app does not know their meaning yet
-- More control units of these cars give their fault codes, such as the distance radar
+- More control units give their fault codes, such as airbag, brakes and distance radar: the app now waits long enough for slow ones
 - New values for Volkswagen, Audi, Skoda, SEAT and Cupra: battery, wheel speeds, and temperatures of the dashboard and the climate control
+- **Clear fault codes** of the brakes and other control units of these cars too, also while the engine idles. Never of the airbag
+- Clearing needs 11.4 V instead of 12 V
+- **Service** of these cars: on the page Fault codes you see when the inspection and oil change are due. Also as live values. You can **reset** it there when the work is done, and put the old values back. Not every dashboard allows that. In Settings you can choose the workshop number that some cars ask for
+- Fuel pressure is right on more engines. "Coolant at radiator outlet" is now called "Coolant temperature, requested", because it is not a measurement
 - Extra values for **Ford** and **Mazda**, such as tyre pressure, battery, oil and gearbox temperature
 - These new values come from public lists. Most say "not confirmed" until we have seen them on a real car. You only see what your car answers
 - A scan now also saves why a control unit gives no fault codes, and tries more ways to read them. That helps us to support more control units

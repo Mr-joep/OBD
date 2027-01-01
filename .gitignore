@@ -1,4 +1,5 @@
 *.exe
+*.exe~
 # Recordings can contain the VIN and other car data.
 *.log
 # Scans have no full VIN, but do have mileage and faults.

@@ -61,6 +61,7 @@ type connection struct {
 	car     *obd.Car         // after Car has found it
 	rec     *recorder        // nil while playing a recording
 	clear   *clearing        // a clearing that was prepared, under mu
+	service *serviceReset    // what may be reset, or undone
 }
 
 // Started describes a session that has just begun.

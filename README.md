@@ -13,7 +13,7 @@ CAN Monitor is a free program that talks to your car through the OBD2 port, the 
 ## What you can do with it
 
 - **Live values:** engine speed, temperatures, boost pressure, battery voltage and many more, with graphs.
-- **Fault codes:** see which control units report a problem. After a repair you can clear the codes of the engine.
+- **Fault codes:** see which control units report a problem. After a repair you can clear them: the engine, and on Volkswagen, Audi, Skoda, SEAT and Cupra also the brakes and other control units.
 - **Driving screen:** a few values in large numbers, with an alarm when one gets too high or too low.
 - **Recordings:** save a drive, play it back, or open it in Excel.
 - **Garage:** keep the fault history, mileage and notes of each car.
@@ -25,7 +25,7 @@ Most cars with an OBD2 port give the standard values and the fault codes of the 
 
 | Make | Extra | Tried on a real car |
 |---|---|---|
-| Volkswagen, Audi, Skoda, SEAT, Cupra | Boost, oil, torque, ignition and more | Golf 7 1.5 TSI, Skoda Fabia 3 1.0 TSI |
+| Volkswagen, Audi, Skoda, SEAT, Cupra | Boost, oil, torque, ignition and more | Golf 7 1.5 TSI, Skoda Fabia 3 1.0 TSI, Caddy 4 1.0 TSI |
 | Peugeot, Citroën, DS, newer Opel | Turbo, particulate filter, AdBlue and more | Opel Vivaro 2023 diesel, engine idling |
 | Honda hybrids | Hybrid battery | Civic Hybrid 2008 |
 | Ford | Tyre pressure, battery, temperatures and more | Not yet, from public lists |
@@ -38,7 +38,7 @@ Many electric cars do not give the standard values.
 The project is young. These parts have only been tested with simulated cars so far:
 
 - CAN adapters
-- Clearing fault codes
+- Clearing the fault codes of the engine
 - Fault codes of ABS, airbag and other control units on most makes
 - Scanning a car
 
@@ -86,7 +86,7 @@ Use an OBD2 plug with open wires:
 
 ## Is it safe for my car?
 
-The program is made to read. The only thing it can change is clearing the fault codes of the engine. It asks you first, makes a backup, and only does it when the car stands still with the engine off. It cannot change settings or the software of a control unit.
+The program is made to read. The only things it can change are clearing fault codes and resetting the service reminder. It asks you first, makes a backup, and only does it when the car stands still. For the codes of the engine, the engine must be off. It never clears the airbag. It cannot change other settings or the software of a control unit.
 
 Do not operate it while you are driving. Let a passenger do that, or park first.
 

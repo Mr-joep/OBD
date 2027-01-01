@@ -146,6 +146,7 @@
     <p id="clear-result" role="status" hidden></p>
     <table id="fault-list" hidden><thead><tr><th>Control unit</th><th>Fault code</th><th>Type</th><th id="fault-when" title="When the control unit stored the fault, by the clock of the car">Happened</th><th>Meaning</th></tr></thead><tbody></tbody></table>
     <p id="fault-note" role="status" hidden></p>
+    <div id="service" hidden><h2>Service</h2><ul id="service-list"></ul><p id="service-result" role="status" hidden></p><button id="service-undo" hidden>Put the old values back</button></div>
   </section>
   <section id="drive" hidden>
     <div id="drive-tools" class="bar">
@@ -289,6 +290,10 @@
     <div class="line">Folder <span id="set-folder"></span></div>
     <div class="line"><button id="folder-choose">Choose folder…</button> <button id="folder-standard">Use standard folder</button></div>
 
+    <h2>Service reset</h2>
+    <label>Workshop number <input id="set-shop" inputmode="numeric" maxlength="5" size="6" autocomplete="off"></label>
+    <p>Some cars want to know which workshop resets the service, and keep this number. 12345 belongs to nobody. Fill in another one only if it is yours.</p>
+
     <h2>Developer</h2>
     <label class="check"><input type="checkbox" id="set-devMode"> Developer mode</label>
     <p>Adds simulated cars to the list of sources, to try or test the app without a car.</p>
@@ -344,13 +349,14 @@
     <ul id="clear-checks"></ul>
     <p id="clear-codes-text"><b>These can be cleared:</b></p>
     <ul id="clear-codes"></ul>
-    <p id="clear-stay-text"><b>These stay.</b> The app cannot clear ABS, airbag and other control units, and permanent codes only go away by themselves:</p>
+    <p id="clear-stay-text"><b>These stay.</b> The app does not clear the airbag, and not every make. Codes of the engine need an engine that is off. Permanent codes only go away by themselves:</p>
     <ul id="clear-stay"></ul>
     <div id="clear-allowed">
       <p><b>Good to know</b></p>
       <ul>
         <li>Clearing repairs nothing. If the cause is still there, the code comes back.</li>
-        <li>The self-tests of the car start again. It can fail an inspection until you have driven for some days.</li>
+        <li>All stored codes of the control units above are cleared, not only one.</li>
+        <li>The self-tests of the car start again. It can fail an inspection until you have driven for some days. This is about the codes of the engine.</li>
         <li>Learned values, such as fuel trims, may be lost. The engine can run a little different at first.</li>
         <li>The fault codes are saved: <span id="clear-file"></span></li>
       </ul>
@@ -358,6 +364,24 @@
     </div>
   </div>
   <div class="bar"><span class="gap"></span><button id="clear-cancel">Cancel</button> <button id="clear-ok" class="danger">Clear fault codes</button></div>
+</dialog>
+<dialog id="service-dialog" aria-labelledby="service-title">
+  <h2 id="service-title">Reset the service</h2>
+  <p id="service-status" role="status"></p>
+  <div id="service-plan" hidden>
+    <ul id="service-checks"></ul>
+    <div id="service-allowed">
+      <p><b>Good to know</b></p>
+      <ul>
+        <li>This writes new values in the dashboard: 0 days and 0 km since the last time. If the dashboard asks for it, also today's date and the workshop number <span id="service-shop"></span>, which you can change in Settings.</li>
+        <li>Only do this when the work is really done. Nobody can see afterwards that it was due.</li>
+        <li>This works on a Volkswagen Caddy of 2018. Other cars may refuse it. Do not switch off the ignition or unplug the adapter while it is busy.</li>
+        <li>The old values are saved, and you can put them back until you disconnect: <span id="service-file"></span></li>
+      </ul>
+      <label class="check"><input type="checkbox" id="service-sure"> The work is done, and the car is parked with the handbrake on</label>
+    </div>
+  </div>
+  <div class="bar"><span class="gap"></span><button id="service-cancel">Cancel</button> <button id="service-ok" class="danger">Reset</button></div>
 </dialog>
 <dialog id="alarm-dialog" aria-labelledby="alarm-title">
   <h2 id="alarm-title"></h2>
@@ -388,7 +412,7 @@
   <h2 id="welcome-title" tabindex="-1"></h2>
   <div data-step="Welcome">
     <p>This app shows what your car knows: live values, fault codes and all control units.</p>
-    <p><b>It only reads.</b> The only exception is clearing fault codes, and that never happens without asking you first.</p>
+    <p><b>It only reads.</b> The only exceptions are clearing fault codes and resetting the service, and that never happens without asking you first.</p>
     <p>In a few steps you are ready to go. You can skip everything and find it again under Settings.</p>
   </div>
   <div data-step="Choose your adapter" hidden>

@@ -41,6 +41,11 @@ func vag(id uint16, size int, name, unit, group string, low, high float64, calc 
 	return Value{ID: fmt.Sprintf("22:%04X", id), Name: name, Unit: unit, Group: group, mode: 0x22, parts: []part{{id, size}}, calc: calc, low: low, high: high}
 }
 
+func finer(id string, v Value) Value {
+	v.ID = id
+	return v
+}
+
 func unsure(v Value, warning string) Value {
 	v.Warning = warning
 	return v
@@ -188,7 +193,9 @@ var vagValues = []Value{
 	vag(0x11BA, 2, "Oil level", "mm", oil, 1, 200, times(1./250, ab)),
 
 	vag(0x51D4, 2, "Cylinder block temperature", "°C", temps, -50, 200, kelvin),
-	vag(0x1135, 2, "Coolant at radiator outlet", "°C", temps, -50, 200, kelvin),
+	// The public lists call it the temperature at the radiator outlet, but with
+	// cold oil (2 °C) it already says 95 °C on a Caddy.
+	unsure(vag(0x1135, 2, "Coolant temperature, requested", "°C", temps, -50, 200, kelvin), "Not confirmed: probably what the engine aims for, not a measurement"),
 	vag(0x1291, 2, "Coolant at engine start", "°C", temps, -50, 200, kelvin),
 	vag(0x139C, 2, "Exhaust gas before catalyst (calculated)", "°C", temps, -50, 1300, kelvin),
 	vag(0x1290, 2, "Lambda sensor temperature", "°C", temps, -50, 1200, func(d []byte) float64 { return ab(d)*0.023437 - 273.15 }),
@@ -197,6 +204,10 @@ var vagValues = []Value{
 	// Checked against PID 6D: 8495 is 169.9 bar.
 	vag(0x159F, 2, "Fuel high pressure, actual", "bar", fuel, 0, 600, times(0.02, ab)),
 	vag(0x11D7, 2, "Fuel high pressure, requested", "bar", fuel, 0, 600, times(0.02, ab)),
+	// The same with another scale, as in the public lists and a Caddy 1.0 TSI.
+	// fits chooses, by comparing with the standard value.
+	finer("vag:rail", vag(0x159F, 2, "Fuel high pressure, actual", "bar", fuel, 0, 600, times(0.005, ab))),
+	finer("vag:rail-want", vag(0x11D7, 2, "Fuel high pressure, requested", "bar", fuel, 0, 600, times(0.005, ab))),
 	vag(0x11CE, 2, "Fuel low pressure, requested", "bar", fuel, 0, 20, times(0.001, ab)),
 	vag(0x11A4, 2, "Fuel pump, requested", "%", fuel, 0, 100, times(100./65535, ab)),
 	vag(0x113F, 2, "Fuel consumption (VAG)", "L/h", fuel, 0, 200, times(0.01, ab)),

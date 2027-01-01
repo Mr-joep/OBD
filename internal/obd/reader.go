@@ -29,6 +29,10 @@ type Reader struct {
 	odometer bool     // knows the standard question about the mileage
 	scanned  bool     // modules is complete
 	modules  []module // of the maker, that are in this car
+
+	counters []Counter // of the service, as they were before a reset
+
+	silent map[Unit]time.Time // control units that did not answer, and when
 }
 
 type namedUnit struct {
@@ -219,6 +223,19 @@ next:
 	return out
 }
 
+// silentFor is how long a control unit that did not answer is left alone.
+const silentFor = 15 * time.Second
+
+var errUnitSilent = errors.New("this control unit does not answer")
+
+func nothing(vs []Value, why error) []Reading {
+	out := []Reading{}
+	for _, v := range vs {
+		out = append(out, Reading{ID: v.ID, Name: v.Name, Unit: v.Unit, Error: why.Error()})
+	}
+	return out
+}
+
 // Read reads one group, as made by Groups.
 func (r *Reader) Read(ids []string) ([]Reading, error) {
 	var vs []Value
@@ -238,6 +255,10 @@ func (r *Reader) Read(ids []string) ([]Reading, error) {
 	if vs[0].in != "" && u == (Unit{}) {
 		return nil, errors.New("this car does not have this control unit")
 	}
+	// A control unit that went silent would slow down all other values.
+	if at, ok := r.silent[u]; ok && time.Since(at) < silentFor {
+		return nothing(vs, errUnitSilent), nil
+	}
 	var have map[uint16][]byte
 	var err error
 	most := map[byte]int{0x01: maxPIDs, 0x22: maxDIDs}[vs[0].mode]
@@ -245,6 +266,13 @@ func (r *Reader) Read(ids []string) ([]Reading, error) {
 		have, err = r.request(u, vs[0].mode, parts, !vs[0].alone)
 	}
 	var refused Refused
+	if errors.Is(err, ErrNoAnswer) && publicUnits[vs[0].in] != (Unit{}) {
+		if r.silent == nil {
+			r.silent = map[Unit]time.Time{}
+		}
+		r.silent[u] = time.Now()
+		return nothing(vs, errUnitSilent), nil
+	}
 	if err != nil && !errors.As(err, &refused) {
 		return nil, err
 	}
@@ -457,7 +485,16 @@ func (r *Reader) detectList(c *Car, list []Value) error {
 			return err
 		}
 	}
+	rail, known := 0., false
+	if c.VAG {
+		rail, known = r.railPressure(c.Values)
+	}
 	for _, v := range list {
+		if c.VAG && len(v.parts) == 1 && (v.parts[0].id == 0x159F || v.parts[0].id == 0x11D7) {
+			if x := v.decode(found); !known || math.IsNaN(x) || x < rail*0.6 || x > rail*1.6 {
+				continue // another scale, or nothing to compare with
+			}
+		}
 		if c.VAG && strings.HasPrefix(c.Engine, "R3") && perCylinder(v) {
 			continue
 		}
@@ -466,6 +503,40 @@ func (r *Reader) detectList(c *Car, list []Value) error {
 		}
 	}
 	return nil
+}
+
+// railPressure reads the standard value for the fuel high pressure, in bar. The
+// makers use several scales for their own value.
+func (r *Reader) railPressure(offered []Value) (float64, bool) {
+	for _, id := range []string{"01:6D", "01:23"} {
+		if slices.ContainsFunc(offered, func(v Value) bool { return v.ID == id }) {
+			if got, err := r.Read([]string{id}); err == nil && got[0].Error == "" && got[0].Value > 10 {
+				return got[0].Value, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// service reads when the car wants its inspection and oil change.
+func (r *Reader) service(modules []module) (map[string]int, error) {
+	out := map[string]int{}
+	if !slices.ContainsFunc(modules, func(m module) bool { return m.unit == publicUnits[vagDash] }) {
+		return out, nil
+	}
+	for _, v := range vagUnitValues {
+		if v.Group != service {
+			continue
+		}
+		got, err := r.Read([]string{v.ID})
+		if errors.Is(err, ErrLost) {
+			return out, err
+		}
+		if err == nil && got[0].Error == "" && got[0].Value >= v.low && got[0].Value <= v.high {
+			out[strings.TrimPrefix(v.ID, "vag:")] = int(math.Round(got[0].Value))
+		}
+	}
+	return out, nil
 }
 
 // perCylinder are values of which the cylinder is only known for engines with
@@ -500,6 +571,9 @@ func (r *Reader) Faults(progress func(string)) (FaultReport, error) {
 			order = append(order, name)
 		}
 		if err != nil { // silence must not look like "no faults"
+			if errors.Is(err, ErrNoAnswer) {
+				err = errUnitSilent
+			}
 			fs = []Fault{{Code: "", Kind: "Not read", Text: err.Error()}}
 		}
 		for _, f := range fs {
@@ -549,6 +623,14 @@ func (r *Reader) Faults(progress func(string)) (FaultReport, error) {
 	}
 	if out.KM, err = r.mileage(modules); err != nil {
 		return out, err
+	}
+	if out.Service, err = r.service(modules); err != nil {
+		return out, err
+	}
+	for i := range out.Faults {
+		if f := &out.Faults[i]; out.KM > 0 && f.KM > out.KM+100 { // not in the future
+			f.When, f.KM = "", 0
+		}
 	}
 	switch {
 	case modulesOf(m) == nil && m.name == "":

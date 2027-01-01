@@ -16,6 +16,7 @@ const DEFAULTS = {
   textSize: 100, // %
   alarmSound: true,
   checkUpdates: true,
+  shop: 12345, // workshop number for a service reset
   devMode: false, // offer the simulated cars
 };
 let settings = { ...DEFAULTS, ...recall("settings", {}) };
@@ -44,6 +45,14 @@ for (const key of ["language", "reconnect", "graphSeconds", "textSize"]) {
 for (const key of ["autoConnect", "autoLive", "autoRecord", "awake", "checkUpdates"]) {
   $("set-" + key).onchange = (e) => set(key, e.target.checked);
 }
+$("set-shop").onchange = (e) => {
+  const ok = /^[0-9]{1,5}$/.test(e.target.value.trim()) && Number(e.target.value) > 0;
+  settingsNote(ok ? "" : "The workshop number must be from 1 to 99999.", !ok);
+  if (ok) set("shop", Number(e.target.value));
+  e.target.value = shopNumber();
+};
+// shopNumber always shows 5 digits.
+const shopNumber = () => String(settings.shop).padStart(5, "0");
 $("set-devMode").onchange = (e) => {
   if (!e.target.checked && simulated(settings.device)) Object.assign(settings, { device: "last", deviceName: "" });
   set("devMode", e.target.checked);
@@ -58,6 +67,7 @@ $("set-device").onchange = (e) => {
 function showSettings() {
   for (const key of ["language", "reconnect", "graphSeconds", "textSize"]) $("set-" + key).value = settings[key];
   for (const key of ["autoConnect", "autoLive", "autoRecord", "awake", "devMode", "checkUpdates"]) $("set-" + key).checked = settings[key];
+  $("set-shop").value = shopNumber();
   const option = (id, name, text = name) => {
     const o = new Option(text, id);
     o.dataset.name = name;

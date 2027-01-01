@@ -38,6 +38,7 @@ var publicUnits = map[string]Unit{
 const (
 	wheels  = "Wheels and tyres"
 	climate = "Climate"
+	service = "Service"
 )
 
 func public(id, in string, did uint16, size int, name, unit, group string, low, high float64, calc func([]byte) float64) Value {
@@ -61,6 +62,18 @@ func wheelSpeed(d []byte) float64 {
 	return math.NaN()
 }
 
+// left is an interval minus what is used of it; negative when it is too late.
+func left(id string, interval, used uint16, name, unit string, step float64) Value {
+	v := public(id, vagDash, interval, 2, name, unit, service, -9999*step, 2000*step, func(d []byte) float64 {
+		if ab(d) == 0 {
+			return math.NaN() // no interval is set
+		}
+		return (ab(d) - ab(d[2:])) * step
+	})
+	v.parts = append(v.parts, part{used, 2})
+	return v
+}
+
 // sure is a value that we did compare with a real car.
 func sure(v Value) Value {
 	v.Warning = ""
@@ -69,8 +82,16 @@ func sure(v Value) Value {
 
 // vagUnitValues come from other control units than the engine.
 var vagUnitValues = []Value{
-	// Golf 7 2018: exactly what the dashboard showed.
+	// Golf 7, Fabia 3 and Caddy 4: exactly what the dashboard showed.
 	sure(public("vag:outside", vagDash, 0x1014, 1, "Outside temperature (dashboard)", "°C", temps, -50, 77, plusTo(-50, times(0.5, a)))),
+	// The Golf, Fabia and Caddy agree with themselves: the distance is there
+	// twice, in km and in steps of 100 km.
+	public("vag:inspection-days", vagDash, 0x22A7, 2, "Inspection: days since the last one", "days", service, 0, 9999, ab),
+	public("vag:inspection-km", vagDash, 0x22A6, 2, "Inspection: distance since the last one", "km", service, 0, 999_900, times(100, ab)),
+	left("vag:inspection-days-left", 0x22A5, 0x22A7, "Inspection: days left", "days", 1),
+	left("vag:inspection-km-left", 0x22A4, 0x22A6, "Inspection: distance left", "km", 100),
+	public("vag:oil-days", vagDash, 0x2244, 2, "Oil change: days since the last one", "days", service, 0, 9999, ab),
+	left("vag:oil-days-left", 0x2247, 0x2244, "Oil change: days left, at most", "days", 1),
 	public("vag:battery-v", vagGateway, 0x2A07, 2, "Battery voltage (sensor)", "V", body, 6, 18, plusTo(4, times(0.001, ab))),
 	public("vag:battery-a", vagGateway, 0x2A09, 4, "Battery current (+ charging)", "A", body, -1500, 1500, times(0.001, signed32)),
 	public("vag:battery-t", vagGateway, 0x2A0B, 1, "Battery temperature", "°C", body, -39, 90, celsius),

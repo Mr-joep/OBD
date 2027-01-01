@@ -436,8 +436,8 @@ func (s *Scan) ask(i int, req ...byte) ([]byte, int, error) {
 			return msg, answered, nil
 		case errors.As(err, &refused):
 			s.errors = 0
-			if refused.Code == 0x21 && try < 3 { // busy, ask again
-				time.Sleep(100 * time.Millisecond)
+			if refused.Code == 0x21 && (try < 3 || req[0] == 0x19 && try < 15) { // busy, ask again
+				time.Sleep(pause / 4)
 				continue
 			}
 			return nil, int(refused.Code), nil
@@ -689,6 +689,31 @@ func (s *Scan) identity(j *job) error {
 	return nil
 }
 
+var pause = time.Second // shorter in tests
+
+// awake waits for a control unit that went silent after a question, such as
+// the brakes of a Caddy, which then did not answer anything any more.
+func (s *Scan) awake(j *job, after string) error {
+	u := s.units[j.unit]
+	for try := 1; try <= 5; try++ {
+		select {
+		case <-s.ctx.Done():
+			return s.ctx.Err()
+		case <-time.After(pause):
+		}
+		_, code, err := s.ask(j.unit, 0x3E, 0x00)
+		if err != nil {
+			return err
+		}
+		if code != noReply {
+			u.notes = append(u.notes, fmt.Sprintf("silent after %s, back after %d s", after, try))
+			return nil
+		}
+	}
+	u.notes = append(u.notes, "silent after "+after+", and stayed silent")
+	return nil
+}
+
 // faultReply asks about faults. Why there is no answer is kept as well.
 func (s *Scan) faultReply(j *job, req ...byte) ([]byte, bool, error) {
 	msg, code, err := s.ask(j.unit, req...)
@@ -718,6 +743,11 @@ func (s *Scan) faults(j *job) error {
 			return err
 		}
 		if !ok {
+			if text := fmt.Sprintf("1902%02X", which); which == 0x09 && slices.Contains(s.units[j.unit].notes, "no reply to "+text) {
+				if err := s.awake(j, text); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		n := 0

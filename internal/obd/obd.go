@@ -1,6 +1,7 @@
 // Package obd asks the engine control unit for data. The requests in Allowed
 // and AllowedInScan read data and change nothing in the car. The only exception
-// is clearing fault codes, which has its own way in clear.go.
+// is clearing fault codes and resetting the service counters, which have their
+// own way in clear.go and service.go.
 package obd
 
 import (
@@ -71,7 +72,7 @@ func Allowed(req []byte) bool {
 
 // readable holds every identifier that may be read with service 22.
 var readable = func() map[uint16]bool {
-	m := map[uint16]bool{0xF080: true, vagOdometer: true, vagEngineOdometer: true, fordOdometer: true} // who a PSA control unit is, and the mileage
+	m := map[uint16]bool{0xF080: true, vagOdometer: true, vagEngineOdometer: true, fordOdometer: true, 0x2243: true, signDate: true, signShop: true} // who a PSA control unit is, and the mileage
 	for _, d := range identifiers {
 		m[d.did] = true
 	}
@@ -96,6 +97,12 @@ func match(req, msg []byte) (final bool, err error) {
 	}
 	if req[0] == 0x04 { // done, without anything behind it
 		return len(msg) > 0 && msg[0] == 0x44, nil
+	}
+	if req[0] == 0x14 {
+		return len(msg) > 0 && msg[0] == 0x54, nil
+	}
+	if req[0] == 0x2E { // only repeats what was written, not the value
+		return len(msg) >= 3 && msg[0] == 0x6E && msg[1] == req[1] && msg[2] == req[2], nil
 	}
 	if len(msg) < 2 || msg[0] != req[0]+0x40 {
 		return false, nil

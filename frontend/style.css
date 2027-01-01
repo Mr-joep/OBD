@@ -112,6 +112,10 @@ dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
 #settings #settings-note:not(.bad) { color: var(--accent); }
 #set-folder, #version { color: var(--dim); overflow-wrap: anywhere; }
 #fault-note { margin: 12px 0 20px; color: var(--dim); }
+#service { margin: 0 12px; }
+#service h2 { margin: 20px 0 8px; padding-bottom: 4px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--line); }
+#service ul { margin: 8px 0; padding-left: 20px; line-height: 1.7; }
+#service li.late { color: var(--warn); }
 #scan { max-width: 860px; padding: 4px 20px 24px; }
 #scan h2 { margin: 20px 0 8px; padding-bottom: 4px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--line); }
 #scan p { margin: 4px 0; color: var(--dim); }

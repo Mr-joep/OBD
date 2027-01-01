@@ -20,6 +20,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	pause = 20 * time.Millisecond
 	obd.SetShortWaits()
 	watchEvery = 50 * time.Millisecond
 	// Small ranges, with the places where the simulated cars have data.

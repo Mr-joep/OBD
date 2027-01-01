@@ -15,6 +15,7 @@ import (
 // ELM talks to the control unit through an ELM327. The adapter handles the CAN
 // protocol itself and only passes on questions and answers.
 type ELM struct {
+	patient bool // waits about a second, see ask
 	port    io.ReadWriteCloser
 	mu      sync.Mutex
 	silent  int  // timeouts in a row
@@ -345,6 +346,9 @@ func (e *ELM) Present(units []Unit) ([]Unit, error) {
 	if e.legacy {
 		return nil, nil
 	}
+	if err := e.setPatient(false); err != nil {
+		return nil, err
+	}
 	// Whoever is there answers within 50 ms, so do not wait long.
 	if _, err := e.command("ATST20", 2*time.Second); err != nil {
 		return nil, err
@@ -515,6 +519,58 @@ func parseHello(line string, extended bool) (found, bool) {
 }
 
 func (e *ELM) ask(req []byte, count string) ([]byte, error) {
+	// Faults take long: first "please wait", and the answer up to a second
+	// later. The ELM327 shortens its wait after quick answers and would hang up
+	// in between. Asking again while the control unit still works on it is worse:
+	// the brakes of a Caddy then stay silent until the ignition is switched off.
+	// So be patient from the first time.
+	changes := req[0] == 0x04 || req[0] == 0x14 || req[0] == 0x10 || req[0] == 0x2E
+	faults := (req[0] == 0x19 || changes && req[0] != 0x04) && !e.legacy
+	if faults {
+		count = ""
+	}
+	if err := e.setPatient(faults); err != nil {
+		return nil, err
+	}
+	m, err := e.askOnce(req, count)
+	if err != errPleaseWait {
+		return m, err
+	}
+	if changes {
+		return nil, ErrNoAnswer // what changes something is never sent twice
+	}
+	time.Sleep(8 * waits.Present) // let it finish
+	if err := e.setPatient(true); err != nil {
+		return nil, err
+	}
+	if m, err = e.askOnce(req, ""); err == errPleaseWait {
+		err = ErrNoAnswer
+	}
+	return m, err
+}
+
+// setPatient chooses between about a second, and the normal wait.
+func (e *ELM) setPatient(on bool) error {
+	if on == e.patient {
+		return nil
+	}
+	cmds := []string{"ATAT1", "ATST64"}
+	if on {
+		cmds = []string{"ATAT0", "ATSTFF"}
+	}
+	for _, c := range cmds {
+		if _, err := e.command(c, 2*time.Second); err != nil {
+			return err
+		}
+	}
+	e.patient = on
+	return nil
+}
+
+// errPleaseWait means that only "please wait" came.
+var errPleaseWait = errors.New("the control unit asked to wait, and then said nothing")
+
+func (e *ELM) askOnce(req []byte, count string) ([]byte, error) {
 	lines, err := e.command(fmt.Sprintf("%X", req)+count, waits.Longest)
 	if err != nil {
 		return nil, err
@@ -531,6 +587,9 @@ func (e *ELM) ask(req []byte, count string) ([]byte, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if n := len(msgs); n > 0 && count == "" && len(msgs[n-1]) > 2 && msgs[n-1][0] == 0x7F && msgs[n-1][1] == req[0] && msgs[n-1][2] == 0x78 {
+		return nil, errPleaseWait
 	}
 	return nil, ErrNoAnswer
 }

@@ -287,6 +287,8 @@ type ELM struct {
 	out      []byte
 	echo     bool
 	closed   bool
+	raw      bool          // shows and sends CAN messages as they are
+	first    []byte        // of a request in two messages
 	Mute     bool          // stop answering, for tests
 	Delay    time.Duration // per question to the car
 	Lines    []string      // everything received, for tests
@@ -378,6 +380,8 @@ func (e *ELM) handle(line string) string {
 		switch {
 		case cmd == "E0":
 			e.echo = false
+		case cmd == "CAF0" || cmd == "CAF1":
+			e.raw = cmd == "CAF0"
 		case cmd == "H0" || cmd == "H1":
 			e.headers = cmd == "H1"
 		case strings.HasPrefix(cmd, "SP") && len(cmd) == 3:
@@ -386,6 +390,9 @@ func (e *ELM) handle(line string) string {
 			e.header = cmd[2:]
 		}
 		return "OK"
+	}
+	if e.raw {
+		return e.frame(line)
 	}
 	count := 0
 	if len(line)%2 == 1 { // the last digit is the number of lines to wait for
@@ -397,6 +404,34 @@ func (e *ELM) handle(line string) string {
 		return "SEARCHING...\r" + e.net.request(line, "", e.headers)
 	case e.net.protocol:
 		return firstLines(e.net.request(line, e.header, e.headers), count)
+	}
+	return "NO DATA"
+}
+
+// frame handles a CAN message of 8 bytes, of a request that takes two.
+func (e *ELM) frame(line string) string {
+	var b []byte
+	if fmt.Sscanf(line, "%X", &b); len(b) != 8 {
+		return "?"
+	}
+	switch b[0] >> 4 {
+	case 1:
+		e.first = append([]byte(nil), b...)
+		return "300F055555555555"
+	case 2:
+		if e.first == nil {
+			return "NO DATA"
+		}
+		req := append(append([]byte(nil), e.first[2:]...), b[1:]...)[:e.first[1]]
+		e.first = nil
+		var out []string
+		for _, l := range strings.Split(e.net.request(fmt.Sprintf("%X", req), e.header, false), "\r") {
+			if m := len(l) / 2; l != "NO DATA" {
+				l = (fmt.Sprintf("%02X", m) + l + "55555555555555")[:16]
+			}
+			out = append(out, l)
+		}
+		return strings.Join(out, "\r")
 	}
 	return "NO DATA"
 }

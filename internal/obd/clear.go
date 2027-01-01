@@ -4,32 +4,52 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 )
 
-// Clearing the fault codes is the only thing in this package that changes
-// something in the car. It is kept apart from Allowed: nothing else can be
-// sent this way, because ClearTo takes no request.
+// Clearing the fault codes and resetting the service (service.go) are the only
+// things in this package that change something in the car. It is kept apart from Allowed: nothing else can be
+// sent this way, because ClearTo and ClearModuleTo take no request.
 
 // clearRequest is the standard OBD-II request to clear the emission-related
 // fault codes. It does not reach ABS, airbag and other control units.
 var clearRequest = []byte{0x04}
 
-type clearer interface{ ClearTo(u Unit) error }
+// clearModule clears all faults of one control unit, in the general diagnosis
+// standard (UDS).
+var clearModule = []byte{0x14, 0xFF, 0xFF, 0xFF}
+
+type clearer interface {
+	ClearTo(u Unit) error
+	ClearModuleTo(u Unit) error
+}
 
 // ClearTo is sent once and never repeated by itself.
-func (e *ELM) ClearTo(u Unit) error {
+func (e *ELM) ClearTo(u Unit) error { return e.change(u, clearRequest) }
+
+// ClearModuleTo is sent once and never repeated by itself.
+func (e *ELM) ClearModuleTo(u Unit) error { return e.change(u, clearModule) }
+
+// change sends a request that changes something. Only ClearTo, ClearModuleTo,
+// SessionTo and WriteCounter use it.
+func (e *ELM) change(u Unit, req []byte) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.reach(u); err != nil {
 		return err
 	}
-	_, err := e.ask(clearRequest, "")
+	_, err := e.ask(req, "")
 	return err
 }
 
 func (l *CANLink) ClearTo(u Unit) error {
 	_, err := l.exchange(u, clearRequest)
+	return err
+}
+
+func (l *CANLink) ClearModuleTo(u Unit) error {
+	_, err := l.exchange(u, clearModule)
 	return err
 }
 
@@ -41,13 +61,19 @@ type Check struct {
 }
 
 // lowestVoltage is enough for clearing, which takes a moment. A healthy
-// battery with the ignition on is often just below 12.5 V.
-const lowestVoltage = 12.0
+// battery with the ignition on is often just below 12.5 V, and an older one
+// falls below 12. Control units work down to about 9 V.
+const lowestVoltage = 11.4
+
+// idle is the highest engine speed that counts as idling, in rpm.
+const idle = 1500
 
 // ClearChecks looks whether the car stands still, with the engine off and
-// enough battery. What the car does not tell counts as not right, except the
-// voltage.
-func (r *Reader) ClearChecks() ([]Check, error) {
+// enough battery. With idling the engine may also run: that is fine for the
+// brakes and so on, but not for the codes of the engine itself. What the car
+// does not tell counts as not right, except the voltage. off tells whether the
+// engine really is off.
+func (r *Reader) ClearChecks(idling bool) (checks []Check, off bool, err error) {
 	ask := func(pid uint16, size int) ([]byte, error) {
 		got, err := r.request(Unit{}, 0x01, []part{{pid, size}}, true)
 		var refused Refused
@@ -58,23 +84,27 @@ func (r *Reader) ClearChecks() ([]Check, error) {
 	}
 	speed, err := ask(0x0D, 1)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	rpm, err := ask(0x0C, 2)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	volt, err := ask(0x42, 2)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	still := Check{"The car stands still", false, "the car does not tell its speed"}
 	if speed != nil {
 		still.OK, still.Text = speed[0] == 0, fmt.Sprintf("%d km/h", speed[0])
 	}
-	off := Check{"The engine is off, the ignition is on", false, "the car does not tell its engine speed"}
+	engine := Check{"The engine is off, the ignition is on", false, "the car does not tell its engine speed"}
+	if idling {
+		engine.Name = "The engine is off or idles, the ignition is on"
+	}
 	if rpm != nil {
-		off.OK, off.Text = rpm[0] == 0 && rpm[1] == 0, fmt.Sprintf("%.0f rpm", ab(rpm)/4)
+		off = ab(rpm) == 0
+		engine.OK, engine.Text = off || idling && ab(rpm)/4 <= idle, fmt.Sprintf("%.0f rpm", ab(rpm)/4)
 	}
 	v, known := math.NaN(), false
 	if volt != nil {
@@ -86,10 +116,29 @@ func (r *Reader) ClearChecks() ([]Check, error) {
 	if known {
 		battery.OK, battery.Text = v >= lowestVoltage, fmt.Sprintf("%.1f V", v)
 	}
-	return []Check{still, off, battery}, nil
+	return []Check{still, engine, battery}, off, nil
 }
 
-// ClearUnits names the control units that Clear reaches.
+// ClearModules names the other control units of which the faults can be cleared.
+// Only of the Volkswagen Group, where it was tried. Never the airbag: what it
+// stored after a crash must stay for somebody who repairs it.
+func (r *Reader) ClearModules() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	if r.make.vag {
+		for _, m := range r.modules {
+			if _, standard := sameUnit(m.unit, r.units); !standard && m.unit.Request != vagAirbag {
+				out = append(out, m.name)
+			}
+		}
+	}
+	return out
+}
+
+const vagAirbag = 0x715
+
+// ClearUnits names the control units with the standard codes.
 func (r *Reader) ClearUnits() []string {
 	units := r.known()
 	var out []string
@@ -138,12 +187,13 @@ func (r *Reader) FreezeFrame() ([]Item, error) {
 var ErrNotReady = errors.New("nothing was cleared")
 
 // refusals explains the usual reasons.
-var refusals = map[byte]string{0x11: "not supported", 0x12: "not supported", 0x22: "the conditions are not right", 0x33: "access denied"}
+var refusals = map[byte]string{0x11: "not supported", 0x12: "not supported", 0x22: "the conditions are not right", 0x24: "it expects another step first, which the app does not know", 0x31: "it does not accept this value", 0x33: "access denied", 0x7E: "only in a special diagnostic mode", 0x7F: "only in a special diagnostic mode"}
 
-// Clear removes the emission-related fault codes, after checking the car once
-// more. problems tells which control units did not do it. After an error it is
+// Clear removes the fault codes of the named control units, from ClearUnits and
+// ClearModules, after checking the car once more. Those of ClearUnits always go
+// together. problems tells which control units did not do it. After an error it is
 // unknown what was cleared, unless it is ErrNotReady.
-func (r *Reader) Clear() (problems []string, err error) {
+func (r *Reader) Clear(names []string) (problems []string, err error) {
 	l, ok := r.link.(clearer)
 	if !ok {
 		return nil, fmt.Errorf("%w: this adapter cannot do that", ErrNotReady)
@@ -154,7 +204,20 @@ func (r *Reader) Clear() (problems []string, err error) {
 	if !detected {
 		return nil, fmt.Errorf("%w: it is not known yet which car this is", ErrNotReady)
 	}
-	checks, err := r.ClearChecks()
+	units, modules := r.known(), []module{}
+	standard := slices.ContainsFunc(r.ClearUnits(), func(n string) bool { return slices.Contains(names, n) })
+	can := r.ClearModules()
+	r.mu.Lock()
+	for _, m := range r.modules {
+		if slices.Contains(names, m.name) && slices.Contains(can, m.name) {
+			modules = append(modules, m)
+		}
+	}
+	r.mu.Unlock()
+	if !standard && len(modules) == 0 {
+		return nil, fmt.Errorf("%w: nothing to clear", ErrNotReady)
+	}
+	checks, _, err := r.ClearChecks(!standard)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNotReady, err)
 	}
@@ -163,9 +226,7 @@ func (r *Reader) Clear() (problems []string, err error) {
 			return nil, fmt.Errorf("%w: %s: %s", ErrNotReady, c.Name, c.Text)
 		}
 	}
-	units := r.known()
-	for _, u := range units {
-		err := l.ClearTo(u.Unit)
+	result := func(name string, err error) error {
 		var refused Refused
 		switch {
 		case errors.As(err, &refused):
@@ -173,16 +234,35 @@ func (r *Reader) Clear() (problems []string, err error) {
 			if why == "" {
 				why = fmt.Sprintf("code %02X", refused.Code)
 			}
-			problems = append(problems, fmt.Sprintf("%s refused: %s", u.name, why))
+			problems = append(problems, fmt.Sprintf("%s refused: %s", name, why))
 		case errors.Is(err, ErrLost):
-			return problems, err
+			return err
+		case errors.Is(err, ErrNoAnswer):
+			problems = append(problems, name+" did not answer")
 		case err != nil:
-			problems = append(problems, fmt.Sprintf("%s: %v", u.name, err))
+			problems = append(problems, fmt.Sprintf("%s: %v", name, err))
+		}
+		return nil
+	}
+	if !standard {
+		units = nil
+	}
+	for _, u := range units {
+		if err := result(u.name, l.ClearTo(u.Unit)); err != nil {
+			return problems, err
 		}
 		if u.isBroadcast() {
 			break // this went to all of them at once
 		}
 	}
+	for _, m := range modules {
+		if err := result(m.name, l.ClearModuleTo(m.unit)); err != nil {
+			return problems, err
+		}
+	}
 	time.Sleep(2 * waits.Quiet) // until the control units have done it
+	if len(modules) > 0 {
+		time.Sleep(4 * waits.Quiet) // the brakes do not like questions while they work
+	}
 	return problems, nil
 }

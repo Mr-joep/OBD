@@ -20,8 +20,8 @@ type Car struct {
 }
 
 // checkedHardware are the control units on which vagValues were tested: a Golf 7
-// 1.5 TSI and a Skoda Fabia 3 1.0 TSI.
-var checkedHardware = map[string]bool{"05E907309": true, "04C907309BP": true}
+// 1.5 TSI, a Skoda Fabia 3 1.0 TSI and a Caddy 4 1.0 TSI.
+var checkedHardware = map[string]bool{"05E907309": true, "04C907309BP": true, "04C907309AG": true}
 
 type maker struct {
 	name string
@@ -99,7 +99,7 @@ func makerOf(vin string) (maker, bool) {
 // models are characters 7 and 8 of a European Volkswagen Group VIN.
 var models = map[string]string{
 	"Volkswagen AU": "Golf 7", "Volkswagen 5G": "Golf 7", "Volkswagen CD": "Golf 8", "Volkswagen A1": "T-Roc",
-	"Volkswagen AW": "Polo", "Volkswagen 3G": "Passat", "Volkswagen 5T": "Touran", "Volkswagen AD": "Tiguan",
+	"Volkswagen AW": "Polo", "Volkswagen 2K": "Caddy", "Volkswagen 3G": "Passat", "Volkswagen 5T": "Touran", "Volkswagen AD": "Tiguan",
 	"Audi 8V": "A3", "Audi GY": "A3", "Audi GA": "Q2", "Audi GB": "A1", "Audi F3": "Q3",
 	"Skoda NJ": "Fabia", "Skoda PJ": "Fabia", "Skoda 3V": "Superb", "Skoda 5E": "Octavia", "Skoda NX": "Octavia", "Skoda NU": "Karoq", "Skoda NS": "Kodiaq",
 	"SEAT / Cupra 5F": "Leon", "SEAT / Cupra KL": "Leon", "SEAT / Cupra KH": "Ateca",
