@@ -2,6 +2,7 @@ package account
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -91,6 +92,31 @@ func TestGarageWithoutAccount(t *testing.T) {
 		if st := x.Status(vin, true); len(st.Cars) != 0 || st.Waiting != 0 || len(x.s.Events) != 0 {
 			t.Errorf("after deleting: %+v, %d events", st, len(x.s.Events))
 		}
+	}
+}
+
+// The car tells its own mileage, and better than somebody can type it.
+func TestMileageOfCar(t *testing.T) {
+	_, _, open := setup(t)
+	a := open()
+	a.SaveCar(vin, "", golf)
+	id := a.Status(vin, true).Current
+	a.AddNote(id, 999999, "")
+	r := obd.FaultReport{Faults: []obd.Fault{{Unit: "Engine", Code: "P0300", Kind: "Stored", When: "2026-11-03 08:15", KM: 123100}}, KM: 123456}
+	if added, err := a.AddFaults(vin, r, ""); !added || err != nil {
+		t.Fatal(added, err)
+	}
+	p, _ := Open(a.path, "").Page(id)
+	if p.Mileage != 123456 || !slices.ContainsFunc(p.History, func(e Event) bool { return e.Mileage == 123456 && len(e.Faults) == 1 && e.Faults[0].KM == 123100 }) {
+		t.Errorf("%+v", p)
+	}
+	// Driving on with the same fault is not a new line, but the mileage counts.
+	r.KM, r.Faults[0].KM, r.Faults[0].When = 123460, 123459, "2026-11-04 09:00"
+	if added, _ := a.AddFaults(vin, r, ""); added {
+		t.Error("the same fault twice")
+	}
+	if p, _ := a.Page(id); p.Mileage != 123460 || len(p.History) != 2 {
+		t.Errorf("%+v", p)
 	}
 }
 

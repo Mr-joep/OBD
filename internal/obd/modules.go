@@ -1,10 +1,13 @@
 package obd
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Control units such as ABS and airbag are not part of the OBD2 standard. Every
@@ -65,7 +68,7 @@ var vagModules = append(table(plus(8), `
 7E6 Electric drive (51)`), table(plus(0x6A), `
 70A Park assist (10)
 70B
-70C
+70C Steering column electronics (16)
 70D
 70E Central electrics (09)
 70F
@@ -426,6 +429,127 @@ func moduleFaults(l Link, u Unit) ([]Fault, error) {
 	return nil, fmt.Errorf("does not give faults in a way this app knows (%w)", err)
 }
 
+const mostDetails = 20 // faults of one control unit
+
+// stored adds when and at which mileage the faults happened, for control units
+// of the Volkswagen Group. What they do not tell stays empty.
+func stored(l Link, u Unit, fs []Fault) error {
+	for i := range fs[:min(len(fs), mostDetails)] {
+		var hi, lo, kind byte
+		if !fs[i].bytes(&hi, &lo, &kind) {
+			continue
+		}
+		msg, err := requestTo(l, u, []byte{0x19, 0x06, hi, lo, kind, 0xFF}, 0)
+		if errors.Is(err, ErrLost) {
+			return err
+		}
+		if errors.Is(err, ErrNoAnswer) {
+			return nil // do not wait for every fault
+		}
+		if err == nil {
+			fs[i].When, fs[i].KM = moment(msg, time.Now())
+		}
+	}
+	return nil
+}
+
+// bytes is the opposite of faultCode.
+func (f Fault) bytes(hi, lo, kind *byte) bool {
+	code, failure, _ := strings.Cut(f.Code, "-")
+	if len(code) != 5 {
+		return false
+	}
+	system := strings.IndexByte("PCBU", code[0])
+	n, err := strconv.ParseUint(code[1:], 16, 16)
+	if system < 0 || err != nil || n > 0x3FFF {
+		return false
+	}
+	k, _ := strconv.ParseUint("0"+failure, 16, 8)
+	*hi, *lo, *kind = byte(system<<6)|byte(n>>8), byte(n), byte(k)
+	return true
+}
+
+// moment reads the end of what is stored with a fault: 3 bytes mileage, 2
+// others, and 4 bytes date and time. Seen on a Golf 7, in the instrument
+// cluster. Other control units may have another layout, so anything that is not
+// plausible counts as unknown.
+func moment(msg []byte, now time.Time) (when string, km int) {
+	const size = 20
+	if len(msg) != size {
+		return "", 0
+	}
+	d := msg[size-9:]
+	km = int(d[0])<<16 | int(d[1])<<8 | int(d[2])
+	x := binary.BigEndian.Uint32(d[5:])
+	year, month, day, hour, minute, second := int(2000+x>>26), time.Month(x>>22&15), int(x>>17&31), int(x>>12&31), int(x>>6&63), int(x&63)
+	t := time.Date(year, month, day, hour, minute, second, 0, now.Location())
+	if t.Month() != month || t.Day() != day || hour > 23 || minute > 59 || second > 59 ||
+		year < 2008 || t.After(now.AddDate(0, 0, 2)) || !plausibleKM(km) {
+		return "", 0
+	}
+	return fmt.Sprintf("%04d-%02d-%02d %02d:%02d", year, month, day, hour, minute), km
+}
+
+func plausibleKM(km int) bool { return km > 0 && km <= 2_000_000 }
+
+// Where makes keep the mileage.
+const (
+	vagOdometer       = 0x2203 // instrument cluster, 3 bytes
+	vagEngineOdometer = 0x10E0 // engine, 4 bytes
+	fordOdometer      = 0xDD01 // engine of Ford and Mazda, 3 bytes
+)
+
+// mileage asks the car how far it has driven; 0 if it does not tell.
+func (r *Reader) mileage(modules []module) (int, error) {
+	r.mu.Lock()
+	standard, m := r.odometer, r.make
+	r.mu.Unlock()
+	if standard { // newer cars, in steps of 0.1 km
+		got, err := r.request(Unit{}, 0x01, []part{{0xA6, 4}}, true)
+		if errors.Is(err, ErrLost) {
+			return 0, err
+		}
+		if b := got[0xA6]; err == nil && len(b) == 4 {
+			if km := int(binary.BigEndian.Uint32(b) / 10); plausibleKM(km) {
+				return km, nil
+			}
+		}
+	}
+	type place struct {
+		request uint32
+		id      uint16
+		size    int
+	}
+	var places []place
+	switch {
+	case m.vag:
+		places = []place{{0x714, vagOdometer, 3}, {0x7E0, vagEngineOdometer, 4}}
+	case m.name == "Ford" || m.name == "Mazda":
+		places = []place{{0x7E0, fordOdometer, 3}}
+	}
+	for _, x := range places {
+		at := slices.IndexFunc(modules, func(m module) bool { return m.unit.Request == x.request })
+		if at < 0 {
+			continue
+		}
+		msg, err := requestTo(r.link, modules[at].unit, []byte{0x22, byte(x.id >> 8), byte(x.id)}, 0)
+		if errors.Is(err, ErrLost) {
+			return 0, err
+		}
+		if err != nil || len(msg) != 3+x.size {
+			continue
+		}
+		km := 0
+		for _, b := range msg[3:] {
+			km = km<<8 | int(b)
+		}
+		if plausibleKM(km) {
+			return km, nil
+		}
+	}
+	return 0, nil
+}
+
 func newModuleFault(code string, kind, status byte) Fault {
 	f := Fault{Code: code, Kind: "Stored"}
 	switch {
@@ -457,4 +581,5 @@ type FaultReport struct {
 	Faults []Fault  `json:"faults"`
 	Clean  []string `json:"clean"` // control units without faults
 	Note   string   `json:"note"`
+	KM     int      `json:"km"` // mileage of the car; 0 if it does not tell
 }

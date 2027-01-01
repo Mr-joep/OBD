@@ -26,6 +26,7 @@ type Reader struct {
 
 	make     maker
 	detected bool
+	odometer bool     // knows the standard question about the mileage
 	scanned  bool     // modules is complete
 	modules  []module // of the maker, that are in this car
 }
@@ -59,6 +60,9 @@ func (r *Reader) known() []namedUnit {
 func (r *Reader) unit(name string) Unit {
 	if name == psaEngine {
 		return psaEngineUnit
+	}
+	if u, ok := publicUnits[name]; ok {
+		return u
 	}
 	units := r.known()
 	for _, u := range units {
@@ -198,6 +202,9 @@ next:
 			most = r.dids
 		}
 		for _, g := range gs {
+			if v.alone {
+				break
+			}
 			if u := union(g.parts, v.parts); g.mode == v.mode && g.in == v.in && len(u) <= most {
 				g.parts, g.ids = u, append(g.ids, id)
 				continue next
@@ -235,7 +242,7 @@ func (r *Reader) Read(ids []string) ([]Reading, error) {
 	var err error
 	most := map[byte]int{0x01: maxPIDs, 0x22: maxDIDs}[vs[0].mode]
 	if len(parts) <= most && (len(parts) == 1 || r.pids > 1 && vs[0].mode == 0x01 || r.dids > 1 && vs[0].mode == 0x22) {
-		have, err = r.request(u, vs[0].mode, parts, true)
+		have, err = r.request(u, vs[0].mode, parts, !vs[0].alone)
 	}
 	var refused Refused
 	if err != nil && !errors.As(err, &refused) {
@@ -325,6 +332,7 @@ func (r *Reader) Detect() (Car, error) {
 	}
 	r.make = maker{c.Maker, c.VAG, c.PSA}
 	r.detected = true
+	r.odometer = have[0xA6]
 	r.mu.Unlock()
 	if err := r.findUnits(c.Maker); err != nil {
 		return Car{}, err
@@ -368,6 +376,9 @@ func (r *Reader) Detect() (Car, error) {
 		if err := r.detectHonda(&c); err != nil {
 			return Car{}, err
 		}
+	}
+	if err := r.detectPublic(&c, publicValues(r.make)); err != nil {
+		return Car{}, err
 	}
 	c.Grouping = r.pids > 1
 	c.Note = c.note(units)
@@ -466,6 +477,9 @@ func (r *Reader) Faults(progress func(string)) (FaultReport, error) {
 			return out, err
 		}
 	}
+	r.mu.Lock()
+	m := r.make
+	r.mu.Unlock()
 	units := r.known()
 	seen := map[string]bool{} // control unit and code
 	asked := map[string]bool{}
@@ -501,13 +515,16 @@ func (r *Reader) Faults(progress func(string)) (FaultReport, error) {
 	if err != nil {
 		return out, err
 	}
-	for _, m := range modules {
-		name, standard := sameUnit(m.unit, units)
+	for _, x := range modules {
+		name, standard := sameUnit(x.unit, units)
 		if !standard {
-			name = m.name
+			name = x.name
 		}
 		progress("Reading faults: " + name)
-		fs, err := moduleFaults(r.link, m.unit)
+		fs, err := moduleFaults(r.link, x.unit)
+		if err == nil && m.vag {
+			err = stored(r.link, x.unit, fs)
+		}
 		if errors.Is(err, ErrLost) {
 			return out, err
 		}
@@ -521,9 +538,9 @@ func (r *Reader) Faults(progress func(string)) (FaultReport, error) {
 			out.Clean = append(out.Clean, name)
 		}
 	}
-	r.mu.Lock()
-	m := r.make
-	r.mu.Unlock()
+	if out.KM, err = r.mileage(modules); err != nil {
+		return out, err
+	}
 	switch {
 	case modulesOf(m) == nil && m.name == "":
 		out.Note = "The make of this car is unknown, so only the standard control units were read."

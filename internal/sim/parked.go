@@ -64,12 +64,12 @@ func parked(running bool) func(car) network {
 		return network{protocol: '6', units: []unit{
 			{0x7E0, 0x7E8, waiting(grouped(one))},
 			{0x710, 0x77A, module(map[string]string{"22F187": "62F187" + text("SIM907530  "), "22F190": "62F190" + text(ParkedVIN), "190209": "5902FF",
-				"220286": "6202868E", "2204A1": "6204A1" + text(ParkedSerial) + fmt.Sprintf("%X", parkedABS)})},
+				"220286": "6202868E", "222A07": "622A0720D0", "222A09": "622A09FFFFF254", "222A0B": "622A0B33", "222A0C": "622A0C4B", "2204A1": "6204A1" + text(ParkedSerial) + fmt.Sprintf("%X", parkedABS)})},
 			{0x713, 0x77D, module(map[string]string{"22F187": "62F187" + text("SIM614517  "), "22F18C": "62F18C" + fmt.Sprintf("%X", parkedABS),
-				"190209": "5902FF 40351309", "190440351309": "", "1904403513FF": "5904403513090102F40D00", "1906403513FF": "590640351309010201",
-				"221000": "62100000000000"})},
+				"190209": "5902FF 40351309", "190440351309": "", "1904403513FF": "5904403513090102F40D00", "1906403513FF": "590640351309 0102010265 01E0DC 0000 6AC683C0",
+				"221000": "62100000000000", "221800": "621800000080FFFFFFFFFFFF", "221801": "621801000080FFFFFFFFFFFF", "221802": "621802000080FFFFFFFFFFFF", "221803": "621803000020FFFFFFFFFFFF"})},
 			// The last digits of the VIN as a number and as separate digits.
-			{0x714, 0x77E, module(map[string]string{"22F187": "62F187" + text("SIM920740  "), "190209": "5902FF", "222203": "62220301E240",
+			{0x714, 0x77E, module(map[string]string{"22F187": "62F187" + text("SIM920740  "), "190209": "5902FF", "222203": "62220301E240", "221014": "62101472",
 				"222206": "6222062D", "220601": "62060100274913FF", "220602": "620602000431E1"})},
 			{0x715, 0x77F, module(map[string]string{"22F190": "62F190" + text("WAUZZZ8V8KA308652"), "190209": "5902FF"})},
 		}}

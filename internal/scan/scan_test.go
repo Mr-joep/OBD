@@ -203,6 +203,10 @@ func TestOtherCars(t *testing.T) {
 			if u := f.Units[slices.IndexFunc(f.Units, func(u FileUnit) bool { return u.Request == "752" })]; u.Faults["17FF00"] != "5701923460" {
 				t.Errorf("%+v", u)
 			}
+			// Why a control unit gives no faults.
+			if o := f.of(Idle, "744").Other; o["190209"] != "31" || o["190208"] != "31" || o["1902FF"] != "31" || o["1802FF00"] != "31" || o["17FF00"] != "31" {
+				t.Errorf("airbag: %+v", o)
+			}
 		}},
 		"old": {sim.NewOldELM, "JTD00000000", func(t *testing.T, f *File) {
 			if !f.Network.Older || f.Network.Protocol != 3 || len(f.Units) != 1 || len(f.Rounds) != 1 || len(f.Rounds[0].Answers) < 15 || f.Units[0].Faults["03"] != "4304030001710420"+"0442" {

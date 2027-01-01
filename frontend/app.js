@@ -487,7 +487,7 @@ function removeValue(id) {
   carStatus("No values left. Press Choose values… to pick some.");
 }
 
-const GROUPS = ["Engine", "Ignition and knock", "Turbo and air", "Oil", "Temperatures", "Fuel and exhaust", "Misfires and early ignition", "Hybrid battery", "Diesel exhaust and AdBlue", "Battery and vehicle", "Throttle and pedal", "Other"];
+const GROUPS = ["Engine", "Ignition and knock", "Turbo and air", "Oil", "Temperatures", "Fuel and exhaust", "Misfires and early ignition", "Hybrid battery", "Diesel exhaust and AdBlue", "Battery and vehicle", "Wheels and tyres", "Climate", "Throttle and pedal", "Other"];
 
 async function openPicker() {
   const s = session;

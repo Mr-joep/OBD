@@ -28,6 +28,10 @@ Most cars with an OBD2 port give the standard values and the fault codes of the 
 | Volkswagen, Audi, Skoda, SEAT, Cupra | Boost, oil, torque, ignition and more | Golf 7 1.5 TSI |
 | Peugeot, Citroën, DS, newer Opel | Turbo, particulate filter, AdBlue and more | Opel Vivaro 2023 diesel, engine idling |
 | Honda hybrids | Hybrid battery | Civic Hybrid 2008 |
+| Ford | Tyre pressure, battery, temperatures and more | Not yet, from public lists |
+| Mazda | Tyre pressure, oil and more | Not yet, from public lists |
+
+Look up your own car on [Supported cars](https://obd.mr-joep.nl/supported).
 
 Many electric cars do not give the standard values.
 

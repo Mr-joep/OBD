@@ -51,6 +51,68 @@ func parkedReaders(t *testing.T, running bool) map[string]func() (*obd.Reader, f
 	}
 }
 
+// The date and mileage of a fault, and the mileage of the car.
+func TestFaultMoments(t *testing.T) {
+	t.Parallel()
+	for name, open := range parkedReaders(t, false) {
+		r, _ := open()
+		rep, err := r.Faults(quiet)
+		if err != nil || rep.KM != 123456 {
+			t.Errorf("%s: %d km, %v", name, rep.KM, err)
+		}
+		n := 0
+		for _, f := range rep.Faults {
+			if f.Code == "C0035-13" {
+				n++
+				if f.When != "2026-11-03 08:15" || f.KM != 123100 {
+					t.Errorf("%s: %+v", name, f)
+				}
+			} else if f.When != "" || f.KM != 0 {
+				t.Errorf("%s: invented a moment: %+v", name, f)
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s: %+v", name, rep.Faults)
+		}
+	}
+}
+
+// Values of the gateway, the brakes and the dashboard, next to live ones.
+func TestOtherUnitsLive(t *testing.T) {
+	t.Parallel()
+	for name, open := range parkedReaders(t, false) {
+		r, _ := open()
+		c, err := r.Detect()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]float64{"vag:outside": 7, "vag:battery-v": 12.4, "vag:battery-a": -3.5, "vag:battery-t": 11, "vag:battery-soc": 75, "vag:wheel-fl": 0, "vag:wheel-fr": 0, "vag:wheel-rl": 0}
+		ids := []string{"01:0C"}
+		for _, v := range c.Values {
+			if strings.HasPrefix(v.ID, "vag:") {
+				ids = append(ids, v.ID)
+				if _, ok := want[v.ID]; !ok {
+					t.Errorf("%s: %s is offered", name, v.ID) // the last wheel has the unknown scale
+				}
+			}
+		}
+		if len(ids) != 1+len(want) {
+			t.Errorf("%s: %v", name, ids)
+		}
+		for _, g := range r.Groups(ids) {
+			got, err := r.Read(g)
+			if err != nil {
+				t.Fatalf("%s: %v %v", name, g, err)
+			}
+			for _, x := range got {
+				if w, ok := want[x.ID]; ok && (x.Error != "" || x.Value-w > 0.01 || w-x.Value > 0.01) {
+					t.Errorf("%s: %+v, want %v", name, x, w)
+				}
+			}
+		}
+	}
+}
+
 func TestClear(t *testing.T) {
 	t.Parallel()
 	for name, open := range parkedReaders(t, false) {

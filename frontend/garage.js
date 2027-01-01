@@ -72,7 +72,7 @@ function historyItem(e) {
   if (e.note) add(what, "p", e.note);
   if (e.faults.length) {
     const ul = add(what, "ul", "");
-    for (const f of e.faults) add(ul, "li", [f.code, f.unit, f.kind, f.text].filter(Boolean).join(" · "));
+    for (const f of e.faults) add(ul, "li", [f.code, f.unit, f.kind, faultMoment(f), f.text].filter(Boolean).join(" · "));
   } else if (e.units.length) {
     add(what, "p", `No faults in ${e.units.length} control ${e.units.length === 1 ? "unit" : "units"}`).title = e.units.join(", ");
   }

@@ -54,6 +54,8 @@ func Allowed(req []byte) bool {
 		return true // "is anyone there?"
 	case string(req) == "\x19\x02\x09", string(req) == "\x18\x02\xFF\x00", string(req) == "\x17\xFF\x00":
 		return true // list of faults; clearing is 14: not here
+	case len(req) == 6 && req[0] == 0x19 && req[1] == 0x06 && req[5] == 0xFF:
+		return true // what was stored with one fault
 	case len(req) == 2 && req[0] == 0x09:
 		return req[1] == 0x02 || req[1] == 0x04 // VIN, calibration ID
 	case len(req) >= 3 && len(req) <= 1+2*maxDIDs && len(req)%2 == 1 && req[0] == 0x22:
@@ -69,11 +71,11 @@ func Allowed(req []byte) bool {
 
 // readable holds every identifier that may be read with service 22.
 var readable = func() map[uint16]bool {
-	m := map[uint16]bool{0xF080: true} // who a PSA control unit is
+	m := map[uint16]bool{0xF080: true, vagOdometer: true, vagEngineOdometer: true, fordOdometer: true} // who a PSA control unit is, and the mileage
 	for _, d := range identifiers {
 		m[d.did] = true
 	}
-	for _, list := range [][]Value{vagValues, hondaValues, psaValues} {
+	for _, list := range [][]Value{vagValues, hondaValues, psaValues, vagUnitValues, fordValues, mazdaValues} {
 		for _, v := range list {
 			for _, p := range v.parts {
 				m[p.id] = true
@@ -110,8 +112,8 @@ func match(req, msg []byte) (final bool, err error) {
 	switch req[0] {
 	case 0x17, 0x18:
 		return true, nil // the rest is a count
-	case 0x19:
-		return msg[1] == req[1], nil // then which kinds of faults it knows
+	case 0x19: // then which kinds of faults it knows, or the fault itself
+		return msg[1] == req[1] && (len(req) < 5 || len(msg) >= 5 && string(msg[2:5]) == string(req[2:5])), nil
 	}
 	if len(msg) < len(req) {
 		return false, nil
@@ -130,6 +132,10 @@ type Fault struct {
 	Code string `json:"code"`
 	Kind string `json:"kind"`
 	Text string `json:"text"` // filled in by the program; here only why a unit was not read
+	// What the control unit stored with the fault, by its own clock. Empty if
+	// it is not known.
+	When string `json:"when,omitempty"` // such as "2026-12-19 19:46"
+	KM   int    `json:"km,omitempty"`
 }
 
 // Same tells whether it is the same fault, whatever its description is.

@@ -1,15 +1,20 @@
 "use strict";
 // Fault codes: reading them, and clearing them in steps.
 
+// When and at which mileage a fault happened, for cars that tell it.
+const faultMoment = (f) => f.when ? `${day(new Date(f.when.replace(" ", "T")).getTime())}, ${f.when.slice(11)} · ${km(f.km)}` : "";
+
 let faultsShown = null; // the last report
 const notOnWebsite = new Set(); // codes that were looked up without a result
 
 function showFaults(r) {
   faultsShown = r;
-  const n = r.clean.length;
-  $("fault-list").tBodies[0].replaceChildren(...(r.faults.length ? r.faults.map((f) => row([f.unit, f.code, f.kind, f.text || (notOnWebsite.has(f.code) ? "No description on the website yet" : "")])) : [row(["No faults found.", "", "", ""])]));
+  const n = r.clean.length, when = r.faults.some((f) => f.when);
+  const line = (unit, code, kind, happened, text) => row(when ? [unit, code, kind, happened, text] : [unit, code, kind, text]);
+  $("fault-when").hidden = !when;
+  $("fault-list").tBodies[0].replaceChildren(...(r.faults.length ? r.faults.map((f) => line(f.unit, f.code, f.kind, faultMoment(f), f.text || (notOnWebsite.has(f.code) ? "No description on the website yet" : ""))) : [line("No faults found.", "", "", "", "")]));
   $("fault-list").hidden = false;
-  $("fault-note").textContent = [n ? `No faults in ${n} control ${n === 1 ? "unit" : "units"}: ${r.clean.join(", ")}.` : "", r.note].filter(Boolean).join(" ");
+  $("fault-note").textContent = [n ? `No faults in ${n} control ${n === 1 ? "unit" : "units"}: ${r.clean.join(", ")}.` : "", r.km > 0 ? `Mileage: ${km(r.km)}.` : "", r.note].filter(Boolean).join(" ");
   $("fault-note").hidden = !$("fault-note").textContent;
   showEmpty();
   lookUpControls();
@@ -67,7 +72,7 @@ $("faults").onclick = async () => {
 let clearPlan = null; // what the program allows, see clear.go
 let clearBusy = false;
 
-const faultText = (f) => [f.code, f.unit, f.text].filter(Boolean).join(" · ");
+const faultText = (f) => [f.code, f.unit, faultMoment(f), f.text].filter(Boolean).join(" · ");
 function fillList(id, texts) {
   $(id).replaceChildren(...texts.map((t) => {
     const li = document.createElement("li");

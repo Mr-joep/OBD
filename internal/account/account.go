@@ -634,6 +634,15 @@ func (a *Account) AddFaults(vin string, r obd.FaultReport, note string) (bool, e
 		return false, nil
 	}
 	e := event{item: item{ID: newID(), Updated: now()}, Car: c.ID, Happened: now().Truncate(time.Second), Faults: []obd.Fault{}, Units: append([]string{}, r.Clean...), Note: cut(note, 2000)}
+	if r.KM > 0 { // the car knows it best
+		e.Mileage = &r.KM
+		if c.Mileage == nil || *c.Mileage != r.KM {
+			c.Mileage = &r.KM
+			if err := a.putCar(c); err != nil {
+				return false, err
+			}
+		}
+	}
 	for _, f := range r.Faults {
 		if !slices.Contains(e.Units, f.Unit) {
 			e.Units = append(e.Units, f.Unit)
@@ -649,7 +658,7 @@ func (a *Account) AddFaults(vin string, r obd.FaultReport, note string) (bool, e
 	// A description that was looked up in the meantime is not another fault.
 	bare := slices.Clone(e.Faults)
 	for i := range bare {
-		bare[i].Text = ""
+		bare[i].Text, bare[i].When, bare[i].KM = "", "", 0
 	}
 	same, _ := json.Marshal([]any{bare, e.Units})
 	if note == "" && a.s.Last[c.ID] == string(same) && time.Since(a.s.LastAt[c.ID]) < again {

@@ -689,37 +689,50 @@ func (s *Scan) identity(j *job) error {
 	return nil
 }
 
-func (s *Scan) faults(j *job) error {
-	u := s.units[j.unit]
-	msg, code, err := s.ask(j.unit, 0x19, 0x02, 0x09)
+// faultReply asks about faults. Why there is no answer is kept as well.
+func (s *Scan) faultReply(j *job, req ...byte) ([]byte, bool, error) {
+	msg, code, err := s.ask(j.unit, req...)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
-	if code == answered {
-		u.faults["190209"] = msg
+	u, name := s.units[j.unit], obd.Hex(req)
+	switch {
+	case code == answered:
+		u.faults[name] = msg
+	case code == noReply:
+		if text := "no reply to " + name; !slices.Contains(u.notes, text) {
+			u.notes = append(u.notes, text)
+		}
+	default:
+		s.data(j).other[name] = byte(code)
+	}
+	return msg, code == answered, nil
+}
+
+func (s *Scan) faults(j *job) error {
+	// Some control units do not know every selection of faults: 09 is active or
+	// stored, 08 only stored, FF all.
+	for _, which := range []byte{0x09, 0x08, 0xFF} {
+		msg, ok, err := s.faultReply(j, 0x19, 0x02, which)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
 		n := 0
 		for d := msg[min(3, len(msg)):]; len(d) >= 4 && n < 20; d, n = d[4:], n+1 {
 			for _, what := range []byte{0x04, 0x06} { // values and counters stored with it
-				req := []byte{0x19, what, d[0], d[1], d[2], 0xFF}
-				msg, code, err := s.ask(j.unit, req...)
-				if err != nil {
+				if _, _, err := s.faultReply(j, 0x19, what, d[0], d[1], d[2], 0xFF); err != nil {
 					return err
-				}
-				if code == answered {
-					u.faults[obd.Hex(req)] = msg
 				}
 			}
 		}
 		return nil
 	}
 	for _, req := range [][]byte{{0x18, 0x02, 0xFF, 0x00}, {0x17, 0xFF, 0x00}} {
-		msg, code, err := s.ask(j.unit, req...)
-		if err != nil {
+		if _, ok, err := s.faultReply(j, req...); err != nil || ok {
 			return err
-		}
-		if code == answered {
-			u.faults[obd.Hex(req)] = msg
-			return nil
 		}
 	}
 	return nil

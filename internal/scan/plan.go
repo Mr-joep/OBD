@@ -66,7 +66,14 @@ var usual = map[string][2][]ids{
 // sameAs are makes that number their identifiers like another one.
 var sameAs = map[string]string{"kia": "hyundai", "mazda": "ford", "dacia": "renault", "nissan": "renault", "subaru": "toyota", "suzuki": "toyota"}
 
-func ranges(family string, engine bool) []uint16 {
+// perUnit are ranges that only one control unit of a make has: battery, wheels
+// and climate. Asking everybody would take too long.
+var perUnit = map[string]map[string]ids{
+	"vag":  {"710": {0x2A00, 0x2AFF}, "713": {0x1800, 0x18FF}, "712": {0x1800, 0x18FF}, "746": {0x2600, 0x26FF}},
+	"ford": {"720": {0x2A00, 0x2AFF}},
+}
+
+func ranges(family, request string, engine bool) []uint16 {
 	if s := sameAs[family]; s != "" {
 		family = s
 	}
@@ -80,6 +87,9 @@ func ranges(family string, engine bool) []uint16 {
 	}
 	var out []uint16
 	for _, r := range list[which] {
+		out = append(out, all(r.from, r.to)...)
+	}
+	if r, ok := perUnit[family][request]; ok {
 		out = append(out, all(r.from, r.to)...)
 	}
 	return out
@@ -133,10 +143,11 @@ func (s *Scan) plan(o Options) []*job {
 			if known := s.reader.KnownIdentifiers(u.Target); len(known) > 0 {
 				add("known identifiers", s.costSweep, s.sweep, known)
 			}
+			request, _ := u.Address()
 			if o.Level == Normal {
-				add("usual identifiers", s.costSweep, s.sweep, ranges(s.car.Family(), engineOf(u.Target, i)))
+				add("usual identifiers", s.costSweep, s.sweep, ranges(s.car.Family(), request, engineOf(u.Target, i)))
 			}
-			if request, _ := u.Address(); o.Level == Deep && slices.Contains(o.Units, request) {
+			if o.Level == Deep && slices.Contains(o.Units, request) {
 				add("all identifiers", s.costSweep, s.sweep, all(0, 0xFFFF))
 			}
 			add("older questions", func(*job) int { return 0 }, s.older, nil)

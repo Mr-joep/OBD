@@ -10,7 +10,7 @@ import (
 
 func TestTables(t *testing.T) {
 	seen := map[string]bool{}
-	for _, v := range append(append(append([]Value{}, values...), vagValues...), append(append([]Value{}, hondaValues...), psaValues...)...) {
+	for _, v := range append(append(append([]Value{}, values...), vagValues...), append(append(append(append([]Value{}, hondaValues...), psaValues...), vagUnitValues...), append(append([]Value{}, fordValues...), mazdaValues...)...)...) {
 		n := 0
 		for _, p := range v.parts {
 			n += p.size

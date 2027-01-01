@@ -98,9 +98,17 @@ func faultLines(fs []obd.Fault) string {
 	}
 	var b strings.Builder
 	for _, f := range fs {
-		fmt.Fprintf(&b, "  %s\r\n", strings.Join(slices.DeleteFunc([]string{f.Unit, f.Code, f.Kind, f.Text}, func(s string) bool { return s == "" }), " | "))
+		fmt.Fprintf(&b, "  %s\r\n", strings.Join(slices.DeleteFunc([]string{f.Unit, f.Code, f.Kind, moment(f), f.Text}, func(s string) bool { return s == "" }), " | "))
 	}
 	return b.String()
+}
+
+// moment is when a fault happened, or "".
+func moment(f obd.Fault) string {
+	if f.When == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s at %d km", f.When, f.KM)
 }
 
 // backupFaults writes a file that people can read. It has no VIN.
@@ -124,6 +132,9 @@ func (a *App) backupFaults(c *connection, p ClearPlan, freeze []obd.Item) (strin
 	var b strings.Builder
 	fmt.Fprintf(&b, "Fault codes before clearing\r\n%s\r\nCar: %s\r\nEngine control unit: %s\r\n\r\n", now.Format("2006-01-02 15:04:05"),
 		strings.TrimSpace(fmt.Sprintf("%s %s %d", car.Maker, car.Model, car.Year)), strings.TrimSpace(car.ECU+" "+car.Software))
+	if p.Report.KM > 0 {
+		fmt.Fprintf(&b, "Mileage: %d km\r\n\r\n", p.Report.KM)
+	}
 	b.WriteString("Faults:\r\n" + faultLines(p.Report.Faults))
 	fmt.Fprintf(&b, "\r\nControl units without faults: %s\r\n", strings.Join(p.Report.Clean, ", "))
 	if len(freeze) > 0 {

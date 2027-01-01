@@ -152,6 +152,11 @@ func (r *Reader) KnownIdentifiers(t Target) []uint16 {
 	case m.name == "Honda" && t.Name == hybridUnit:
 		add(hondaValues)
 	}
+	for _, v := range publicValues(m) {
+		if publicUnits[v.in] == t.Unit {
+			add([]Value{v})
+		}
+	}
 	slices.Sort(out)
 	return out
 }

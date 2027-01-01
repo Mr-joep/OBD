@@ -37,7 +37,7 @@ var makers = func() map[string]maker {
 		"Mini":          "WMW",
 		"Mercedes-Benz": "WDD WDB WDC W1K W1N W1V WDF 4JG",
 		"Smart":         "WME",
-		"Ford":          "WF0 1FA 1FM 1FT 3FA NM0",
+		"Ford":          "WF0 1FA 1FM 1FT 3FA NM0 UN1 MAJ 6FP MNA MNB MNC",
 		"Opel":          "W0L",
 		"Renault":       "VF1 VF2",
 		"Dacia":         "UU1",
@@ -48,7 +48,7 @@ var makers = func() map[string]maker {
 		"Hyundai":       "KMH TMA NLH 5NP",
 		"Kia":           "KNA KND KNE U5Y",
 		"Toyota":        "JTD JTE JTH JTM JTN SB1 VNK NMT 2T1 4T1 5TD",
-		"Mazda":         "JMZ JM1 JM3",
+		"Mazda":         "JMZ JM1 JM3 3MZ MM8",
 		"Nissan":        "JN1 JN8 SJN VSK 1N4",
 		"Mitsubishi":    "JMB JA3 JA4 XMC",
 		"Subaru":        "JF1 JF2 4S3 4S4",
@@ -64,7 +64,7 @@ var makers = func() map[string]maker {
 		}
 	}
 	for name, starts := range map[string]string{
-		"Volkswagen":   "WVW WVG WV1 WV2 WV3 1VW 3VW 9BW",
+		"Volkswagen":   "WVW WVG WV1 WV2 WV3 1VW 3VW 9BW AAV VWV 3VV",
 		"Audi":         "WAU WA1 WUA TRU",
 		"Skoda":        "TMB",
 		"SEAT / Cupra": "VSS",
@@ -100,7 +100,7 @@ var models = map[string]string{
 	"Volkswagen AU": "Golf 7", "Volkswagen 5G": "Golf 7", "Volkswagen CD": "Golf 8", "Volkswagen A1": "T-Roc",
 	"Volkswagen AW": "Polo", "Volkswagen 3G": "Passat", "Volkswagen 5T": "Touran", "Volkswagen AD": "Tiguan",
 	"Audi 8V": "A3", "Audi GY": "A3", "Audi GA": "Q2", "Audi GB": "A1", "Audi F3": "Q3",
-	"Skoda 5E": "Octavia", "Skoda NX": "Octavia", "Skoda NU": "Karoq", "Skoda NS": "Kodiaq",
+	"Skoda NJ": "Fabia", "Skoda PJ": "Fabia", "Skoda 3V": "Superb", "Skoda 5E": "Octavia", "Skoda NX": "Octavia", "Skoda NU": "Karoq", "Skoda NS": "Kodiaq",
 	"SEAT / Cupra 5F": "Leon", "SEAT / Cupra KL": "Leon", "SEAT / Cupra KH": "Ateca",
 }
 
@@ -153,6 +153,8 @@ func (c Car) note(units []namedUnit) string {
 			return "The PSA values were only tested on an Opel Vivaro 2023 diesel. Compare them with another tool before you rely on them."
 		case v.mode == 0x22 && c.VAG && !c.Checked:
 			return "The VAG values were not tested on this engine control unit. Compare them with another tool before you rely on them."
+		case v.in != "" && !c.VAG && !c.PSA && publicUnits[v.in] != (Unit{}):
+			return "The extra values of this make come from public lists. We have not tested them on a real car. Compare them with another tool before you rely on them."
 		case v.in == hybridUnit:
 			for _, u := range units {
 				if u.name == hybridUnit && strings.HasPrefix(u.calibration, "1K101-RMX") {

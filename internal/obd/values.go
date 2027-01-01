@@ -24,18 +24,21 @@ type Value struct {
 	mode    byte
 	in      string // the control unit that has it; empty: the engine
 	parts   []part
-	calc    func(d []byte) float64 // gets the data of all parts; NaN: no value
+	// Asked on its own: how long the reply is differs per car, and only the
+	// start of it counts.
+	alone bool
+	calc  func(d []byte) float64 // gets the data of all parts; NaN: no value
 	// A maker value outside this range is not offered: the car then probably
 	// uses the identifier for something else.
 	low, high float64
 }
 
 func std(pid uint8, size int, name, unit, group string, calc func([]byte) float64) Value {
-	return Value{fmt.Sprintf("01:%02X", pid), name, unit, group, "", 0x01, "", []part{{uint16(pid), size}}, calc, 0, 0}
+	return Value{ID: fmt.Sprintf("01:%02X", pid), Name: name, Unit: unit, Group: group, mode: 0x01, parts: []part{{uint16(pid), size}}, calc: calc}
 }
 
 func vag(id uint16, size int, name, unit, group string, low, high float64, calc func([]byte) float64) Value {
-	return Value{fmt.Sprintf("22:%04X", id), name, unit, group, "", 0x22, "", []part{{id, size}}, calc, low, high}
+	return Value{ID: fmt.Sprintf("22:%04X", id), Name: name, Unit: unit, Group: group, mode: 0x22, parts: []part{{id, size}}, calc: calc, low: low, high: high}
 }
 
 func unsure(v Value, warning string) Value {
@@ -228,7 +231,7 @@ var vagValues = []Value{
 }
 
 func find(id string) (Value, bool) {
-	for _, list := range [][]Value{values, vagValues, hondaValues, psaValues} {
+	for _, list := range [][]Value{values, vagValues, hondaValues, psaValues, vagUnitValues, fordValues, mazdaValues} {
 		for _, v := range list {
 			if v.ID == id {
 				return v, true
