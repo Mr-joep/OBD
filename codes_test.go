@@ -30,7 +30,11 @@ func TestLookUpCodes(t *testing.T) {
 			}
 			json.NewDecoder(r.Body).Decode(&in)
 			asked, maker = append(asked, in.Codes...), in.Make
-			w.Write([]byte(`{"codes":{"P0300":"Misfires","U0100":"No engine","P0299":""},"limited":""}`))
+			known, out := map[string]string{"P0300": "Misfires", "U0100": "No engine", "03 4207891": "C0035-13: Wheel speed sensor"}, map[string]string{}
+			for _, c := range in.Codes {
+				out[c] = known[c]
+			}
+			json.NewEncoder(w).Encode(map[string]any{"codes": out, "limited": ""})
 		}
 	}))
 	a := testApp(t)
@@ -62,6 +66,21 @@ func TestLookUpCodes(t *testing.T) {
 	}
 	if !slices.Equal(asked, []string{"P0300", "U0100", "P0299"}) || maker != "Volkswagen" {
 		t.Errorf("asked %v of %q", asked, maker)
+	}
+	// A number of the brakes, with the address of the control unit.
+	asked = nil
+	if m, err := a.LookUpCodes([]string{"03 4207891", "4207891"}); err != nil || m.Texts["03 4207891"] != "C0035-13: Wheel speed sensor: open circuit" || !slices.Equal(asked, []string{"03 4207891"}) {
+		t.Errorf("%+v %v %v", m, err, asked)
+	}
+	if r, err := a.Faults(); err != nil || !slices.ContainsFunc(r.Faults, func(f obd.Fault) bool {
+		return f.Code == "4207891" && f.Text == "C0035-13: Wheel speed sensor: open circuit"
+	}) {
+		t.Errorf("%+v %v", r, err)
+	}
+	for f, want := range map[obd.Fault]string{{Unit: "Airbag (15)", Code: "0212"}: "15 0212", {Unit: "Engine", Code: "15240"}: "01 15240", {Unit: "Engine", Code: "P0300"}: "P0300", {Unit: "Control unit 7B0", Code: "0212"}: "0212", {Unit: "Brakes", Code: "U0100-87"}: "U0100-87"} {
+		if got := lookUpKey(f); got != want {
+			t.Errorf("%+v: %q", f, got)
+		}
 	}
 	asked = nil
 	if _, err := a.LookUpCodes([]string{"P0300", "P0299"}); err != nil || !slices.Equal(asked, []string{"P0299"}) {

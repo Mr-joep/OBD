@@ -7,6 +7,9 @@ const faultMoment = (f) => [f.when && `${day(new Date(f.when.replace(" ", "T")).
 // Control units of the Volkswagen Group give a number, as VCDS also shows.
 const makerNumber = (f) => /^\d+$/.test(f.code);
 
+// What the website knows a fault by, the same as lookUpKey in codes.go.
+const lookUpKey = (f) => makerNumber(f) ? `${f.unit.match(/\(([0-9A-F]{2})\)$/)?.[1] ?? { Engine: "01", Gearbox: "02" }[f.unit] ?? ""} ${f.code}`.trim() : f.code;
+
 let faultsShown = null; // the last report
 const notOnWebsite = new Set(); // codes that were looked up without a result
 
@@ -15,7 +18,7 @@ function showFaults(r) {
   const n = r.clean.length, when = r.faults.some((f) => f.km > 0);
   const line = (unit, code, kind, happened, text) => row(when ? [unit, code, kind, happened, text] : [unit, code, kind, text]);
   $("fault-when").hidden = !when;
-  $("fault-list").tBodies[0].replaceChildren(...(r.faults.length ? r.faults.map((f) => line(f.unit, f.code, f.kind, faultMoment(f), f.text || (makerNumber(f) ? "Number of the Volkswagen Group; the app does not know its meaning yet" : notOnWebsite.has(f.code) ? "No description on the website yet" : ""))) : [line("No faults found.", "", "", "", "")]));
+  $("fault-list").tBodies[0].replaceChildren(...(r.faults.length ? r.faults.map((f) => line(f.unit, f.code, f.kind, faultMoment(f), f.text || (notOnWebsite.has(lookUpKey(f)) ? "No description on the website yet" : ""))) : [line("No faults found.", "", "", "", "")]));
   $("fault-list").hidden = false;
   $("fault-note").textContent = [n ? `No faults in ${n} control ${n === 1 ? "unit" : "units"}: ${r.clean.join(", ")}.` : "", r.km > 0 ? `Mileage: ${km(r.km)}.` : "", r.note].filter(Boolean).join(" ");
   $("fault-note").hidden = !$("fault-note").textContent;
@@ -52,7 +55,7 @@ function showService(s) {
 
 // ---- What the codes mean: known on this PC, or looked up on the website ----
 
-const withoutText = () => [...new Set((faultsShown?.faults ?? []).filter((f) => f.code && !f.text && !makerNumber(f)).map((f) => f.code))];
+const withoutText = () => [...new Set((faultsShown?.faults ?? []).filter((f) => f.code && !f.text).map(lookUpKey))];
 
 function lookUpControls() {
   $("lookup").hidden = !withoutText().length;
@@ -69,7 +72,7 @@ $("lookup").onclick = async () => {
   try {
     const m = await api().LookUpCodes(codes);
     for (const c of codes) if (m.texts[c] === "") notOnWebsite.add(c);
-    for (const f of report.faults) if (f.code) f.text ||= m.texts[f.code] ?? "";
+    for (const f of report.faults) if (f.code) f.text ||= m.texts[lookUpKey(f)] ?? "";
     if (faultsShown === report) showFaults(report);
     text = m.note;
   } catch (err) {

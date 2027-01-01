@@ -54,7 +54,7 @@ func unsure(v Value, warning string) Value {
 }
 
 const (
-	notConfirmed = "Not confirmed: cylinders 2, 3 and 4 may be in another order"
+	notConfirmed = "Not confirmed: meaning and cylinder number may be wrong"
 	noScale      = "Scale unknown: only compare the cylinders with each other"
 )
 
@@ -216,9 +216,10 @@ var vagValues = []Value{
 
 	// Standard value 0E, but in the same request as the knock values.
 	vag(0xF40E, 1, "Ignition timing, cylinder 1", "° before TDC", knock, -64, 64, func(d []byte) float64 { return a(d)/2 - 64 }),
-	// One byte per cylinder: an engine with three has 10E2 to 10E4 only. A VCDS
-	// log of the same Golf under load has the same steps of 0.75 degrees. Only
-	// the order is not certain: other values of this engine go 1, 3, 4, 2.
+	// Not confirmed: one byte per cylinder, as an engine with three has 10E2 to
+	// 10E4 only. But on a real car they were always 0, also in seven pulls with
+	// full pedal. The order is not certain either: other values of this engine go
+	// 1, 3, 4, 2.
 	unsure(vag(0x10E2, 1, "Knock retard, cylinder 1", "°", knock, -96, 96, knockRetard), notConfirmed),
 	unsure(vag(0x10E3, 1, "Knock retard, cylinder 2", "°", knock, -96, 96, knockRetard), notConfirmed),
 	unsure(vag(0x10E4, 1, "Knock retard, cylinder 3", "°", knock, -96, 96, knockRetard), notConfirmed),

@@ -2,6 +2,12 @@
 
 Every release needs a part here, with the version as its title. The app and the website show this text, so write it for users.
 
+## 0.5.0
+
+- **Look up codes** now also tells what many of the numbers of Volkswagen, Audi, Skoda, SEAT and Cupra mean, such as 2153 of the distance radar. The list will grow
+- Look up codes now also works for SEAT and Cupra
+- The warning with knock retard is clearer: we are not sure yet what these values mean
+
 ## 0.4.0
 
 Extra values for more makes. They come from public lists, so they say "not confirmed" until we have seen them on a real car. You only see what your car answers.

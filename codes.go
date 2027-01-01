@@ -57,6 +57,9 @@ func (a *App) maker() string {
 func (a *App) meaning(maker, code string) string {
 	plain, _, _ := strings.Cut(code, "-")
 	text := a.theCodes().Text(maker, plain)
+	if numberCode.MatchString(code) { // the text starts with the real code
+		code, _, _ = strings.Cut(text, ":")
+	}
 	if how := obd.FailureText(code); text != "" && how != "" {
 		text += ": " + how
 	}
@@ -68,13 +71,30 @@ func (a *App) explain(r obd.FaultReport) {
 	maker := a.maker()
 	for i, f := range r.Faults {
 		if f.Code != "" {
-			r.Faults[i].Text = a.meaning(maker, f.Code)
+			r.Faults[i].Text = a.meaning(maker, lookUpKey(f))
 		}
 	}
 }
 
 // standardCode is a code such as P0300 or C0035-13.
 var standardCode = regexp.MustCompile(`^[PCBU][0-3][0-9A-F]{3}(-[0-9A-F]{2})?$`)
+
+// numberCode is a number of the Volkswagen Group with the address of the control
+// unit in front, because it means something else in every unit: "13 2153".
+var numberCode = regexp.MustCompile(`^[0-9A-F]{2} [0-9]{4,8}$`)
+
+var unitAddress = regexp.MustCompile(`\(([0-9A-F]{2})\)$`)
+
+// lookUpKey is what the website knows a fault by. The window makes the same one.
+func lookUpKey(f obd.Fault) string {
+	if strings.Trim(f.Code, "0123456789") != "" {
+		return f.Code
+	}
+	if m := unitAddress.FindStringSubmatch(f.Unit); m != nil {
+		return m[1] + " " + f.Code
+	}
+	return map[string]string{"Engine": "01 ", "Gearbox": "02 "}[f.Unit] + f.Code
+}
 
 // Meanings is the answer to LookUpCodes.
 type Meanings struct {
@@ -89,8 +109,8 @@ func (a *App) LookUpCodes(codes []string) (Meanings, error) {
 	maker := a.maker()
 	var ask []string
 	for _, code := range codes {
-		if !standardCode.MatchString(code) {
-			continue // a number of the maker; the website would refuse it
+		if !standardCode.MatchString(code) && !numberCode.MatchString(code) {
+			continue // the website would refuse it
 		}
 		plain, _, _ := strings.Cut(code, "-")
 		if a.theCodes().Text(maker, plain) == "" && !slices.Contains(ask, plain) {
