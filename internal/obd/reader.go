@@ -21,7 +21,6 @@ type Reader struct {
 	pids, dids int // most per request in this car
 
 	mu    sync.Mutex
-	maker string
 	vin   string
 	units []namedUnit // empty until they are known
 
@@ -47,13 +46,13 @@ func (r *Reader) VIN() string {
 }
 
 // known returns the control units, or only the engine if they were not found.
-func (r *Reader) known() ([]namedUnit, string) {
+func (r *Reader) known() []namedUnit {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.units) == 0 {
-		return []namedUnit{{name: "Engine"}}, r.maker
+		return []namedUnit{{name: "Engine"}}
 	}
-	return r.units, r.maker
+	return r.units
 }
 
 // unit returns the address of a control unit by name.
@@ -61,7 +60,7 @@ func (r *Reader) unit(name string) Unit {
 	if name == psaEngine {
 		return psaEngineUnit
 	}
-	units, _ := r.known()
+	units := r.known()
 	for _, u := range units {
 		if u.name == name {
 			return u.Unit
@@ -92,7 +91,7 @@ func (r *Reader) findUnits(maker string) error {
 		out = append(out, namedUnit{u, nameUnit(maker, calibration, u, i == 0), calibration})
 	}
 	r.mu.Lock()
-	r.units, r.maker = out, maker
+	r.units = out
 	r.mu.Unlock()
 	return nil
 }
@@ -330,7 +329,7 @@ func (r *Reader) Detect() (Car, error) {
 	if err := r.findUnits(c.Maker); err != nil {
 		return Car{}, err
 	}
-	units, _ := r.known()
+	units := r.known()
 	for _, u := range units {
 		c.Units = append(c.Units, u.name)
 	}
@@ -467,7 +466,7 @@ func (r *Reader) Faults(progress func(string)) (FaultReport, error) {
 			return out, err
 		}
 	}
-	units, maker := r.known()
+	units := r.known()
 	seen := map[string]bool{} // control unit and code
 	asked := map[string]bool{}
 	bad := map[string]bool{}
@@ -492,7 +491,7 @@ func (r *Reader) Faults(progress func(string)) (FaultReport, error) {
 	permanent := true
 	for i, u := range units {
 		progress("Reading faults: " + u.name)
-		fs, err := faultsOf(r.link, u.Unit, maker, &permanent)
+		fs, err := faultsOf(r.link, u.Unit, &permanent)
 		if err != nil && (i == 0 || errors.Is(err, ErrLost)) {
 			return out, err
 		}
@@ -554,7 +553,7 @@ func (r *Reader) Identify(progress func(string)) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	units, _ := r.known()
+	units := r.known()
 	if len(units) > 1 {
 		for _, u := range units {
 			text := u.calibration

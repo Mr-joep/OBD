@@ -91,7 +91,7 @@ func (r *Reader) ClearChecks() ([]Check, error) {
 
 // ClearUnits names the control units that Clear reaches.
 func (r *Reader) ClearUnits() []string {
-	units, _ := r.known()
+	units := r.known()
 	var out []string
 	for _, u := range units {
 		out = append(out, u.name)
@@ -163,7 +163,7 @@ func (r *Reader) Clear() (problems []string, err error) {
 			return nil, fmt.Errorf("%w: %s: %s", ErrNotReady, c.Name, c.Text)
 		}
 	}
-	units, _ := r.known()
+	units := r.known()
 	for _, u := range units {
 		err := l.ClearTo(u.Unit)
 		var refused Refused

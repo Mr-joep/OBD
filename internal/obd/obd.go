@@ -129,12 +129,15 @@ type Fault struct {
 	Unit string `json:"unit"` // the control unit that reports it
 	Code string `json:"code"`
 	Kind string `json:"kind"`
-	Text string `json:"text"`
+	Text string `json:"text"` // filled in by the program; here only why a unit was not read
 }
+
+// Same tells whether it is the same fault, whatever its description is.
+func (f Fault) Same(g Fault) bool { return f.Unit == g.Unit && f.Code == g.Code && f.Kind == g.Kind }
 
 // faultsOf reads the emission-related fault codes of one control unit.
 // permanent becomes false when the car does not know permanent codes.
-func faultsOf(l Link, u Unit, maker string, permanent *bool) ([]Fault, error) {
+func faultsOf(l Link, u Unit, permanent *bool) ([]Fault, error) {
 	out := []Fault{}
 	for _, k := range []struct {
 		mode byte
@@ -159,8 +162,7 @@ func faultsOf(l Link, u Unit, maker string, permanent *bool) ([]Fault, error) {
 			return nil, fmt.Errorf("unexpected reply % X", r)
 		}
 		for i := 0; i < int(r[1]); i++ {
-			code := faultCode(r[2+2*i], r[3+2*i])
-			out = append(out, Fault{Code: code, Kind: k.name, Text: describe(maker, code)})
+			out = append(out, Fault{Code: faultCode(r[2+2*i], r[3+2*i]), Kind: k.name})
 		}
 	}
 	return out, nil

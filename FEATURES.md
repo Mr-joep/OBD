@@ -83,7 +83,7 @@ Tested with simulated cars only, **not on a real car yet**.
 - **Sample time:** as fast as possible, or fixed from 0.1 to 5 seconds. The real sample time is shown per value
 - **Graphs** of the last 60 seconds, one per value
 - **All control units**, such as ABS, airbag and steering: faults and part numbers. For Volkswagen Group, former PSA, Honda, Hyundai, Kia, Ford, Renault, Dacia, Nissan, Toyota, Subaru, Suzuki and Mazda. Only tested with the simulator so far
-- **Fault codes:** stored, pending and permanent, from every control unit, with a description for common codes
+- **Fault codes:** stored, pending and permanent, from every control unit. When you are logged in, **Look up codes** gets their descriptions from the website, at most 100 different codes a day. They are kept on the laptop, so the next time they appear by themselves, also without internet or an account
 - **ECU info:** VIN, part number, software version, hardware number, hardware version, system name and calibration ID
 - Start, pause and stop a recording at any moment while connected
 - Saving live values to a `.csv` file, and playing it back with the same table and graphs, with a timeline to jump, select a block and zoom in

@@ -67,6 +67,7 @@ function controls() {
   lock("tab-trace", !now.traffic, noTraffic);
   for (const id of ["tab-car", "tab-diagnose", "tab-drive"]) lock(id, !now.requests, "Locked: turn off Listen only to ask the car for data.");
   for (const id of ["choose", "live", "faults", "identify", "clear-open"]) lock(id, !running || !now.requests || scanning, scanning ? "A scan is running." : "Press Connect first.");
+  lookUpControls();
   scanControls();
   if (areaOf(view) === "live" && !now.traffic && (view === "ids" || view === "trace")) setView("car");
   if (areaOf(view) === "live" && !now.requests && view === "car") setView("ids");
@@ -385,6 +386,7 @@ function clearCar() {
     $(id).tBodies[0].replaceChildren();
   }
   $("fault-note").hidden = $("clear-result").hidden = true;
+  faultsShown = null;
   showGauges();
   carStatus("");
 }

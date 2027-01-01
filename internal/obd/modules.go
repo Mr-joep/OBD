@@ -418,9 +418,7 @@ func moduleFaults(l Link, u Unit) ([]Fault, error) {
 		out := []Fault{}
 		for d := msg[min(2, len(msg)):]; len(d) >= 3; d = d[3:] {
 			if d[0] != 0 || d[1] != 0 {
-				f := Fault{Code: faultCode(d[0], d[1]), Kind: "Stored"}
-				f.Text = describe("", f.Code)
-				out = append(out, f)
+				out = append(out, Fault{Code: faultCode(d[0], d[1]), Kind: "Stored"})
 			}
 		}
 		return out, nil
@@ -429,7 +427,7 @@ func moduleFaults(l Link, u Unit) ([]Fault, error) {
 }
 
 func newModuleFault(code string, kind, status byte) Fault {
-	f := Fault{Code: code, Kind: "Stored", Text: describe("", code)}
+	f := Fault{Code: code, Kind: "Stored"}
 	switch {
 	case status&0x01 != 0:
 		f.Kind = "Active now"
@@ -438,9 +436,6 @@ func newModuleFault(code string, kind, status byte) Fault {
 	}
 	if kind != 0 {
 		f.Code += fmt.Sprintf("-%02X", kind)
-		if s := failures[kind]; s != "" {
-			f.Text += ": " + s
-		}
 	}
 	return f
 }

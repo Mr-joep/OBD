@@ -646,7 +646,12 @@ func (a *Account) AddFaults(vin string, r obd.FaultReport, note string) (bool, e
 	if len(e.Units) > 100 {
 		e.Units = e.Units[:100]
 	}
-	same, _ := json.Marshal([]any{e.Faults, e.Units})
+	// A description that was looked up in the meantime is not another fault.
+	bare := slices.Clone(e.Faults)
+	for i := range bare {
+		bare[i].Text = ""
+	}
+	same, _ := json.Marshal([]any{bare, e.Units})
 	if note == "" && a.s.Last[c.ID] == string(same) && time.Since(a.s.LastAt[c.ID]) < again {
 		return false, nil
 	}

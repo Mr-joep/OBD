@@ -58,6 +58,7 @@ func (a *App) PrepareClear() (out ClearPlan, err error) {
 		if err != nil {
 			return err
 		}
+		a.explain(out.Report)
 		a.keepFaults(c.reader.VIN(), out.Report, "")
 		out.Clears = clearable(out.Report, c.reader.ClearUnits())
 		a.progress("Checking whether the car is ready…")
@@ -177,9 +178,10 @@ func (a *App) ClearFaults(token string) (out ClearResult, err error) {
 			note(p.file, "The command was sent, but reading the faults again failed: "+err.Error())
 			return fmt.Errorf("the command was sent, but the faults could not be read again: %w", err)
 		}
+		a.explain(out.Report)
 		out.Gone = []obd.Fault{}
 		for _, f := range p.before.Faults {
-			if f.Code != "" && !slices.Contains(out.Report.Faults, f) {
+			if f.Code != "" && !slices.ContainsFunc(out.Report.Faults, f.Same) {
 				out.Gone = append(out.Gone, f)
 			}
 		}

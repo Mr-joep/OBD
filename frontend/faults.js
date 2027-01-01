@@ -1,14 +1,50 @@
 "use strict";
 // Fault codes: reading them, and clearing them in steps.
 
+let faultsShown = null; // the last report
+const notOnWebsite = new Set(); // codes that were looked up without a result
+
 function showFaults(r) {
+  faultsShown = r;
   const n = r.clean.length;
-  $("fault-list").tBodies[0].replaceChildren(...(r.faults.length ? r.faults.map((f) => row([f.unit, f.code, f.kind, f.text])) : [row(["No faults found.", "", "", ""])]));
+  $("fault-list").tBodies[0].replaceChildren(...(r.faults.length ? r.faults.map((f) => row([f.unit, f.code, f.kind, f.text || (notOnWebsite.has(f.code) ? "No description on the website yet" : "")])) : [row(["No faults found.", "", "", ""])]));
   $("fault-list").hidden = false;
   $("fault-note").textContent = [n ? `No faults in ${n} control ${n === 1 ? "unit" : "units"}: ${r.clean.join(", ")}.` : "", r.note].filter(Boolean).join(" ");
   $("fault-note").hidden = !$("fault-note").textContent;
   showEmpty();
+  lookUpControls();
 }
+
+// ---- What the codes mean: known on this PC, or looked up on the website ----
+
+const withoutText = () => [...new Set((faultsShown?.faults ?? []).filter((f) => f.code && !f.text).map((f) => f.code))];
+
+function lookUpControls() {
+  $("lookup").hidden = !withoutText().length;
+  lock("lookup", !accountStatus.loggedIn || !!progressFor, accountStatus.loggedIn ? "Wait until the car has answered." : "Log in first, in the Garage.");
+}
+
+$("lookup").onclick = async () => {
+  const codes = withoutText(), report = faultsShown;
+  if (progressFor || !codes.length) return;
+  progressFor = "lookup";
+  carStatus("Looking up the codes…");
+  controls();
+  let text = "";
+  try {
+    const m = await api().LookUpCodes(codes);
+    for (const c of codes) if (m.texts[c] === "") notOnWebsite.add(c);
+    for (const f of report.faults) if (f.code) f.text ||= m.texts[f.code] ?? "";
+    if (faultsShown === report) showFaults(report);
+    text = m.note;
+  } catch (err) {
+    text = plain(err);
+    accountRefresh(); // perhaps no longer logged in
+  }
+  progressFor = null;
+  if (faultsShown === report) carStatus(text, !!text);
+  controls();
+};
 
 $("faults").onclick = async () => {
   if (progressFor) return;

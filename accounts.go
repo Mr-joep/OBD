@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -27,15 +26,11 @@ func (a *App) theAccount() *account.Account {
 		if a.acc != nil { // set by a test
 			return
 		}
-		dir, err := os.UserConfigDir()
-		if err != nil {
-			dir = os.TempDir()
+		server := about.Website
+		if t, test := testServer(); test {
+			server = t
 		}
-		server, name := about.Website, "account.dat"
-		if t := os.Getenv("CANMON_TEST_SERVER"); strings.HasPrefix(t, "http://127.0.0.1:") {
-			server, name = t, "account-test.dat"
-		}
-		a.acc = account.Open(filepath.Join(dir, about.Name, name), server)
+		a.acc = account.Open(dataFile("account.dat"), server)
 	})
 	return a.acc
 }

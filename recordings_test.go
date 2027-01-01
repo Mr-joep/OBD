@@ -11,7 +11,7 @@ import (
 
 // testApp has its own folder and its own Garage.
 func testApp(t *testing.T) *App {
-	return &App{dir: t.TempDir(), acc: account.Open(filepath.Join(t.TempDir(), "account.dat"), "http://127.0.0.1:1")}
+	return &App{dir: t.TempDir(), acc: account.Open(filepath.Join(t.TempDir(), "account.dat"), "http://127.0.0.1:1"), codes: account.OpenCodebook(filepath.Join(t.TempDir(), "codes.json"))}
 }
 
 func TestRecordings(t *testing.T) {

@@ -95,28 +95,9 @@ func TestReadFallsBack(t *testing.T) {
 	}
 }
 
-func TestDescribeCar(t *testing.T) {
-	c := describeCar([]Item{{"VIN", "WVWZZZAUZJW000000"}, {"Hardware number", "05E907309"}, {"Part number", "05E906018"}, {"System name", notAvailable}})
-	if !reflect.DeepEqual(c, Car{Maker: "Volkswagen", Model: "Golf 7", Year: 2018, ECU: "05E906018", VAG: true, Checked: true}) {
-		t.Errorf("%+v", c)
-	}
-	if c := describeCar([]Item{{"VIN", "WBA00000000000000"}}); c.Maker != "BMW" || c.VAG || c.Year != 0 {
-		t.Errorf("%+v", c)
-	}
-	if c := describeCar(nil); c.VAG || c.Maker != "" {
-		t.Errorf("%+v", c)
-	}
-}
-
-func TestDescribe(t *testing.T) {
-	for code, want := range map[string]string{
-		"P0299": "Turbo: boost pressure too low",
-		"P0304": "Misfire in cylinder 4",
-		"P0312": "Misfire in cylinder 12",
-		"P0313": "No description in this app",
-		"P1234": "Meaning is specific to the car maker",
-	} {
-		if got := describe("", code); got != want {
+func TestFailureText(t *testing.T) {
+	for code, want := range map[string]string{"C0035-13": "open circuit", "U0100-87": "no message received", "C0035-FF": "", "P0300": "", "P0300-": "", "P0300-xx": ""} {
+		if got := FailureText(code); got != want {
 			t.Errorf("%s: %q", code, got)
 		}
 	}
@@ -161,8 +142,8 @@ func TestModuleTables(t *testing.T) {
 func TestModuleFaults(t *testing.T) {
 	for reply, want := range map[string][]Fault{
 		"5902FF":                       {},
-		"5902FFC1008709":               {{Code: "U0100-87", Kind: "Active now", Text: "No communication with the engine control unit: no message received"}},
-		"5902FF0299000840351350000000": {{Code: "P0299", Kind: "Stored", Text: "Turbo: boost pressure too low"}}, // the second was never seen
+		"5902FFC1008709":               {{Code: "U0100-87", Kind: "Active now"}},
+		"5902FF0299000840351350000000": {{Code: "P0299", Kind: "Stored"}}, // the second was never seen
 	} {
 		got, err := moduleFaults(elmLines{"190209": reply}, Unit{})
 		if err != nil || !reflect.DeepEqual(got, want) {

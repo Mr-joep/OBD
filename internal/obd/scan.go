@@ -91,7 +91,7 @@ func (r *Reader) AdapterVoltage() (float64, bool) {
 // Targets returns every control unit that can be scanned, after Detect. Of an
 // unknown make only the standard addresses are tried.
 func (r *Reader) Targets(progress func(string)) ([]Target, error) {
-	units, _ := r.known()
+	units := r.known()
 	var out []Target
 	for _, u := range units {
 		out = append(out, Target{u.Unit, u.name, true, u.isBroadcast()})
@@ -143,7 +143,7 @@ func (r *Reader) KnownIdentifiers(t Target) []uint16 {
 			}
 		}
 	}
-	units, _ := r.known()
+	units := r.known()
 	switch {
 	case m.vag && t.Unit == units[0].Unit:
 		add(vagValues)

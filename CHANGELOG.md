@@ -2,6 +2,11 @@
 
 Every release needs a part here, with the version as its title. The app and the website show this text, so write it for users.
 
+## Next version
+
+- **Look up codes** gets the meaning of fault codes from the website. You must be logged in, and can look up 100 different codes a day. The app remembers them on your laptop, so you never have to look up the same code twice
+- The app no longer has descriptions built in
+
 ## 0.1.0
 
 The first release.

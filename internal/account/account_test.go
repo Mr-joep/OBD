@@ -30,6 +30,9 @@ type website struct {
 	scans    [][]byte
 	lastPath string
 	page     int
+	asked    [][]string // codes that were looked up
+	makes    []string
+	left     int // codes that still fit in the limit
 }
 
 func (w *website) ServeHTTP(res http.ResponseWriter, r *http.Request) {
@@ -120,6 +123,27 @@ func (w *website) ServeHTTP(res http.ResponseWriter, r *http.Request) {
 			}
 		}
 		reply(200, map[string]any{"revision": w.revision, "results": results})
+	case path == "/codes" && r.Method == "POST":
+		var in struct {
+			Make  string
+			Codes []string
+		}
+		json.NewDecoder(r.Body).Decode(&in)
+		w.asked, w.makes = append(w.asked, in.Codes), append(w.makes, in.Make)
+		if w.left == 0 {
+			fail(429, "too_many")
+			return
+		}
+		out, limited := map[string]string{}, ""
+		for _, c := range in.Codes {
+			if w.left == 0 {
+				limited = "limit of today"
+				break
+			}
+			w.left--
+			out[c] = map[string]string{"P0300": "Misfires"}[c]
+		}
+		reply(200, map[string]any{"codes": out, "limited": limited})
 	default:
 		fail(404, "not_found")
 	}
@@ -222,6 +246,10 @@ func TestCarsAndHistory(t *testing.T) {
 		if added, err := a.AddFaults(vin, report, ""); added != want || err != nil {
 			t.Errorf("reading %d: %v %v", i, added, err)
 		}
+	}
+	report.Faults[0].Text = "Several cylinders misfire"
+	if added, _ := a.AddFaults(vin, report, ""); added {
+		t.Error("another description is not another fault")
 	}
 	if added, _ := a.AddFaults(vin, obd.FaultReport{Clean: []string{"Engine", "Airbag"}}, ""); !added {
 		t.Error("other faults are something new")

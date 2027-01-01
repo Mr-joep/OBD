@@ -82,7 +82,7 @@ func TestBothLinks(t *testing.T) {
 			}
 			rep, err := r.Faults(func(string) {})
 			fs := rep.Faults
-			if err != nil || !reflect.DeepEqual(fs, []obd.Fault{{"Engine", "P0300", "Stored", "Misfires in several cylinders"}, {"Engine", "U0100", "Stored", "No communication with the engine control unit"}}) {
+			if err != nil || !reflect.DeepEqual(fs, []obd.Fault{{"Engine", "P0300", "Stored", ""}, {"Engine", "U0100", "Stored", ""}}) {
 				t.Errorf("%v %v", fs, err)
 			}
 			info, err := obd.Identify(l)
@@ -220,7 +220,7 @@ func checkCivic(t *testing.T, l obd.Link) {
 	}
 	rep, err := r.Faults(func(string) {})
 	fs := rep.Faults
-	if err != nil || len(fs) != 4 || fs[1] != (obd.Fault{Unit: "Hybrid battery", Code: "P0A7F", Kind: "Stored", Text: "Hybrid battery deterioration"}) {
+	if err != nil || len(fs) != 4 || fs[1] != (obd.Fault{Unit: "Hybrid battery", Code: "P0A7F", Kind: "Stored"}) {
 		t.Errorf("%+v %v", fs, err)
 	}
 	info, err := r.Identify(func(string) {})
@@ -325,14 +325,14 @@ func TestVivaro(t *testing.T) {
 				t.Fatalf("%+v %v", rep, err)
 			}
 			for i, want := range []obd.Fault{
-				{Unit: "Brakes, ABS and ESP", Code: "C0035-13", Kind: "Active now", Text: "No description in this app: open circuit"},
-				{Unit: "Brakes, ABS and ESP", Code: "U0100-87", Kind: "Stored", Text: "No communication with the engine control unit: no message received"},
+				{Unit: "Brakes, ABS and ESP", Code: "C0035-13", Kind: "Active now"},
+				{Unit: "Brakes, ABS and ESP", Code: "U0100-87", Kind: "Stored"},
 			} {
 				if rep.Faults[i] != want {
 					t.Errorf("%+v, want %+v", rep.Faults[i], want)
 				}
 			}
-			if x := rep.Faults[3]; x != (obd.Fault{Unit: "Body control unit (BSI)", Code: "B1234", Kind: "Stored", Text: "Meaning is specific to the car maker"}) {
+			if x := rep.Faults[3]; x != (obd.Fault{Unit: "Body control unit (BSI)", Code: "B1234", Kind: "Stored"}) {
 				t.Errorf("%+v", x)
 			}
 			if x := rep.Faults[2]; x.Unit != "Airbag" || x.Kind != "Not read" {

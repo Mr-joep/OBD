@@ -211,7 +211,7 @@ Values and addresses move from Go code to files in `cars/`, so a new car does no
 - A **small formula language**: `u8`, `s8`, `u16`, `s16`, `u32`, `s32`, `bit`, `+ - * /`, `min`, `max`. No scripts and no loops, so a file can never do anything else than calculate.
 - `status` is `confirmed`, `from_list` or `guess`. The last two show ⚠.
 - Files per make, engine and control unit, with inheritance: make, then engine family, then part number.
-- [ ] Convert `values.go`, `honda.go`, `psa.go`, `modules.go`, `codes.go`. The current tests must give exactly the same numbers.
+- [ ] Convert `values.go`, `honda.go`, `psa.go`, `modules.go`. The current tests must give exactly the same numbers.
 - [ ] Built into the exe, so the app also works without internet.
 - [ ] **Updates are signed** (Ed25519). The public key is in the app; the private key stays with the owner and never on the web server. The app refuses unsigned data, and car data can only add **read** requests.
 
@@ -259,7 +259,7 @@ PHP 8.3 or newer, MariaDB, PDO with prepared statements. No Composer: decided by
 |---|---|---|
 | Home, download, supported cars | My cars with history | Incoming scans |
 | Manual, licence, privacy | My scans and their status | Scan details and compare |
-| Fault code lookup | Devices that are logged in | Publish car data |
+| | Fault code lookup, 100 codes a day, together with the app | Publish car data |
 | | Export or delete everything | Users, reports, log |
 
 Status of a scan: received, being checked, question to the sender, being worked on, supported, rejected.

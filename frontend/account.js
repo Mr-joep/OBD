@@ -15,6 +15,7 @@ function accountNote(text, bad) {
 
 function showAccount(s) {
   accountStatus = s;
+  lookUpControls();
   const mine = s.cars.find((c) => c.id === s.current);
   $("account-out").hidden = $("welcome-out").hidden = s.loggedIn || loggingIn;
   for (const x of document.querySelectorAll(".login-wait")) x.hidden = !loggingIn;

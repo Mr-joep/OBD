@@ -32,6 +32,9 @@ type App struct {
 	accOnce sync.Once
 	acc     *account.Account // see theAccount
 
+	codesOnce sync.Once
+	codes     *account.Codebook // see theCodes
+
 	scanMu   sync.Mutex
 	scan     *scan.Scan         // nil until the first one
 	stopScan context.CancelFunc // pauses the round that runs
@@ -252,6 +255,7 @@ func (a *App) ReadValues(ids []string) (out []obd.Reading, err error) {
 func (a *App) Faults() (out obd.FaultReport, err error) {
 	err = a.ask(func(c *connection) error {
 		if out, err = c.reader.Faults(a.progress); err == nil {
+			a.explain(out)
 			a.keepFaults(c.reader.VIN(), out, "")
 		}
 		return err
