@@ -56,7 +56,7 @@ func TestMoment(t *testing.T) {
 		"5906903E11080102010265 01E0DC0000 6EC683C0": " 0", // next year
 		"5906903E11080102010265 01E0DC0000 6AFE83C0": " 0", // 31 November
 		// The brakes of a Caddy 2018: a counter instead of a date.
-		"590600012908010202 02B5 00C71100012B8F45E77100": " 50961",
+		"590600012908010202 02B5 01E0DC00012B8F45E77100": " 123100",
 		"5906903E11080102": " 0", // another layout
 		"":                 " 0",
 	} {

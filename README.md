@@ -14,6 +14,7 @@ CAN Monitor is a free program that talks to your car through the OBD2 port, the 
 
 - **Live values:** engine speed, temperatures, boost pressure, battery voltage and many more, with graphs.
 - **Fault codes:** see which control units report a problem. After a repair you can clear them: the engine, and on Volkswagen, Audi, Skoda, SEAT and Cupra also the brakes and other control units.
+- **Service:** on Volkswagen, Audi, Skoda, SEAT and Cupra, see when the inspection and oil change are due, and reset the reminder when the work is done. Tried on a Caddy 4; other cars may refuse the reset.
 - **Driving screen:** a few values in large numbers, with an alarm when one gets too high or too low.
 - **Recordings:** save a drive, play it back, or open it in Excel.
 - **Garage:** keep the fault history, mileage and notes of each car.
@@ -39,8 +40,7 @@ The project is young. These parts have only been tested with simulated cars so f
 
 - CAN adapters
 - Clearing the fault codes of the engine
-- Fault codes of ABS, airbag and other control units on most makes
-- Scanning a car
+- Fault codes of ABS, airbag and other control units, except on Volkswagen and Skoda
 
 ## What you need
 

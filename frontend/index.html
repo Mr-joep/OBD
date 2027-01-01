@@ -193,7 +193,7 @@
     <h2>3. How much</h2>
     <div id="scan-levels" role="radiogroup" aria-label="How much to scan">
       <label class="check"><input type="radio" name="scan-level" id="scan-quick" value="quick"> <span><b>Quick</b>, 1 to 3 minutes: standard data, all control units, faults and known values</span></label>
-      <label class="check"><input type="radio" name="scan-level" id="scan-normal" value="normal" checked> <span><b>Normal</b>, 10 to 15 minutes: also where this make usually has data. <b>Best choice.</b></span></label>
+      <label class="check"><input type="radio" name="scan-level" id="scan-normal" value="normal" checked> <span><b>Normal</b>, 25 to 50 minutes: also where this make usually has data. <b>Best choice.</b></span></label>
       <label class="check"><input type="radio" name="scan-level" id="scan-deep" value="deep"> <span><b>Deep</b>, 35 to 40 minutes per control unit: everything of the control units you choose, the others as with Quick</span></label>
     </div>
     <div id="scan-choose" hidden>
@@ -292,7 +292,7 @@
 
     <h2>Service reset</h2>
     <label>Workshop number <input id="set-shop" inputmode="numeric" maxlength="5" size="6" autocomplete="off"></label>
-    <p>Some cars want to know which workshop resets the service, and keep this number. 12345 belongs to nobody. Fill in another one only if it is yours.</p>
+    <p>Some cars want to know which workshop resets the service, and keep this number. 12345 belongs to nobody. Fill in another one only if it is yours. Writing it needs an ELM327.</p>
 
     <h2>Developer</h2>
     <label class="check"><input type="checkbox" id="set-devMode"> Developer mode</label>

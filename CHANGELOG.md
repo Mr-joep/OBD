@@ -11,7 +11,7 @@ Every release needs a part here, with the version as its title. The app and the 
 - New values for Volkswagen, Audi, Skoda, SEAT and Cupra: battery, wheel speeds, and temperatures of the dashboard and the climate control
 - **Clear fault codes** of the brakes and other control units of these cars too, also while the engine idles. Never of the airbag
 - Clearing needs 11.4 V instead of 12 V
-- **Service** of these cars: on the page Fault codes you see when the inspection and oil change are due. Also as live values. You can **reset** it there when the work is done, and put the old values back. Not every dashboard allows that. In Settings you can choose the workshop number that some cars ask for
+- **Service** of these cars: on the page Fault codes you see when the inspection and oil change are due. Also as live values. You can **reset** it there when the work is done, and put the old values back. Not every dashboard allows that. In Settings you can choose the workshop number that some cars ask for; those need an ELM327
 - Fuel pressure is right on more engines. "Coolant at radiator outlet" is now called "Coolant temperature, requested", because it is not a measurement
 - Extra values for **Ford** and **Mazda**, such as tyre pressure, battery, oil and gearbox temperature
 - These new values come from public lists. Most say "not confirmed" until we have seen them on a real car. You only see what your car answers

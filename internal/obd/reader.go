@@ -256,7 +256,10 @@ func (r *Reader) Read(ids []string) ([]Reading, error) {
 		return nil, errors.New("this car does not have this control unit")
 	}
 	// A control unit that went silent would slow down all other values.
-	if at, ok := r.silent[u]; ok && time.Since(at) < silentFor {
+	r.mu.Lock()
+	at, silent := r.silent[u]
+	r.mu.Unlock()
+	if silent && time.Since(at) < silentFor {
 		return nothing(vs, errUnitSilent), nil
 	}
 	var have map[uint16][]byte
@@ -267,10 +270,12 @@ func (r *Reader) Read(ids []string) ([]Reading, error) {
 	}
 	var refused Refused
 	if errors.Is(err, ErrNoAnswer) && publicUnits[vs[0].in] != (Unit{}) {
+		r.mu.Lock()
 		if r.silent == nil {
 			r.silent = map[Unit]time.Time{}
 		}
 		r.silent[u] = time.Now()
+		r.mu.Unlock()
 		return nothing(vs, errUnitSilent), nil
 	}
 	if err != nil && !errors.As(err, &refused) {

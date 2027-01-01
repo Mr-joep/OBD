@@ -9,8 +9,9 @@ import (
 )
 
 // Clearing the fault codes and resetting the service (service.go) are the only
-// things in this package that change something in the car. It is kept apart from Allowed: nothing else can be
-// sent this way, because ClearTo and ClearModuleTo take no request.
+// things in this package that change something in the car. They are kept apart
+// from Allowed: nothing else can be sent this way, because ClearTo and
+// ClearModuleTo take no request.
 
 // clearRequest is the standard OBD-II request to clear the emission-related
 // fault codes. It does not reach ABS, airbag and other control units.
@@ -32,7 +33,7 @@ func (e *ELM) ClearTo(u Unit) error { return e.change(u, clearRequest) }
 func (e *ELM) ClearModuleTo(u Unit) error { return e.change(u, clearModule) }
 
 // change sends a request that changes something. Only ClearTo, ClearModuleTo,
-// SessionTo and WriteCounter use it.
+// SessionTo, WriteCounter and Sign use it.
 func (e *ELM) change(u Unit, req []byte) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()

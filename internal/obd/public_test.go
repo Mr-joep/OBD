@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -278,3 +279,29 @@ func TestSignature(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// Live values go on while the faults are read.
+func TestReadAtTheSameTime(t *testing.T) {
+	r := NewReader(&quietUnits{})
+	var wg sync.WaitGroup
+	for _, id := range []string{"vag:wheel-fl", "vag:outside", "vag:battery-v", "vag:cabin"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 5000 {
+				r.Read([]string{id})
+				r.mu.Lock()
+				clear(r.silent)
+				r.mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+type quietUnits struct{}
+
+func (quietUnits) Request([]byte) ([]byte, error)              { return nil, ErrNoAnswer }
+func (quietUnits) Close() error                                { return nil }
+func (quietUnits) Units() ([]Unit, error)                      { return nil, nil }
+func (quietUnits) RequestTo(Unit, []byte, int) ([]byte, error) { return nil, ErrNoAnswer }
