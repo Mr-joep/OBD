@@ -114,7 +114,7 @@ func (w *website) ServeHTTP(res http.ResponseWriter, r *http.Request) {
 					results[key] = "full"
 				case kind == "events" && had && x["deleted"] != true:
 					results[key] = "exists"
-				case had && old["updated_at"].(string) >= x["updated_at"].(string):
+				case had && !when(x).After(when(old)):
 					results[key] = "older"
 				default:
 					w.put(kind, x)
@@ -147,6 +147,12 @@ func (w *website) ServeHTTP(res http.ResponseWriter, r *http.Request) {
 	default:
 		fail(404, "not_found")
 	}
+}
+
+// when compares as a time, not as text: "12.67Z" is before "12.675Z".
+func when(x map[string]any) time.Time {
+	t, _ := time.Parse(time.RFC3339Nano, x["updated_at"].(string))
+	return t
 }
 
 func (w *website) put(kind string, x map[string]any) {
