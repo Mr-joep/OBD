@@ -8,7 +8,9 @@ Every release needs a part here, with the version as its title. The app and the 
 - Numbers no longer have zeros at the end that mean nothing, on the screen and in recordings: 47.9 instead of 47.900000000000006
 - The table with live values stays still while the numbers change
 - Works with more **cheap copies of the ELM327**: some hang when the app asks for several values at once, or lose part of a long reply ("part of the reply is missing"). The app now notices this and asks in another way. Connecting then takes longer
+- **Scan car** now gets more through such a copy: when it gets stuck halfway, the app restarts it and goes on. Some copies still find only the engine
 - New in Settings: **Reading speed**, to always read slowly or always fast instead of letting the app choose
+- The app recognises the SEAT Mii
 
 ## 0.5.0
 

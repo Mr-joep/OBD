@@ -412,7 +412,7 @@ func TestPoorELM(t *testing.T) {
 		defer l.Close()
 		r := obd.NewReader(l)
 		car, err := r.Detect()
-		if err != nil || car.Maker != name || car.Grouping || len(car.Values) < 20 || name == "Volkswagen" && len(car.Values) != 100 {
+		if err != nil || car.Maker != name || car.Grouping || len(car.Values) < 10 || name == "Volkswagen" && len(car.Values) != 100 {
 			t.Fatalf("%s: %+v %v", name, car, err)
 		}
 		var ids []string

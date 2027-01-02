@@ -69,7 +69,7 @@ func TestGoodReader(t *testing.T) {
 	t.Parallel()
 	rep := result(t, func() io.ReadWriteCloser { return sim.NewELM() })
 	contains(t, rep, "ELM327 v1.5", "knows all commands", "11-bit", "Short replies: 10 of 10", "as the app does: 4 of 4 good",
-		"at once: 4 of 4 good", "how many lines to expect: 4 of 4 good", "App: reads the car (Volkswagen Golf 7), 100 values", "120 of 120 questions good")
+		"at once: 4 of 4 good", "how many lines to expect: 4 of 4 good", "App: reads the car (Volkswagen Golf 7), 100 values", "100 of 100 questions good", "UDS: dashboard, brakes, airbag", "Steering assist (44)")
 }
 
 func TestPoorReader(t *testing.T) {
@@ -127,4 +127,75 @@ func TestNoReader(t *testing.T) {
 	port := sim.NewELM()
 	port.Mute = true
 	contains(t, result(t, func() io.ReadWriteCloser { return port }), "does not answer like an ELM327")
+}
+
+func TestChannel(t *testing.T) {
+	for in, want := range map[string]struct {
+		to int
+		ok bool
+	}{
+		"20100D00003400701": {0x740, true}, "201 00 D0 00 03 40 07 01 ": {0x740, true}, "20100D60003400701": {0, true},
+		"20200D00003400701": {}, "NO DATA": {}, "20100D0": {}, "20100C00010000301": {}, "": {},
+	} {
+		if to, ok := channel(in, 1); to != want.to || ok != want.ok {
+			t.Errorf("%q: %X %v", in, to, ok)
+		}
+	}
+}
+
+// older is a reader in a car with TP 2.0 control units 01 and 03. It may hang on
+// messages of 7 bytes.
+type older struct {
+	hangs  bool
+	header string
+	open   map[string]bool
+	out    []byte
+	lines  []string
+}
+
+func (o *older) Close() error { return nil }
+func (o *older) Read(b []byte) (int, error) {
+	n := copy(b, o.out)
+	o.out = o.out[n:]
+	return n, nil
+}
+func (o *older) Write(b []byte) (int, error) {
+	line := strings.TrimSpace(string(b))
+	o.lines = append(o.lines, line)
+	say := "NO DATA"
+	switch {
+	case line == "" || o.hangs && len(line) == 14:
+		return len(b), nil
+	case strings.HasPrefix(line, "AT"):
+		if say = "OK"; strings.HasPrefix(line, "ATSH") {
+			o.header = line[4:]
+		}
+	case o.header == "7DF":
+		say = "7E8064100BE3EB81300"
+	case o.header == "200" && (line[:2] == "01" || line[:2] == "03"):
+		say = "2" + line[:2] + "00D000034" + line[1:2] + "0701"
+		o.open["74"+line[1:2]] = true
+	case line == "A8":
+		delete(o.open, o.header)
+	}
+	o.out = append(o.out, say+"\r\r>"...)
+	return len(b), nil
+}
+
+func TestOlderUnits(t *testing.T) {
+	t.Parallel()
+	for _, hangs := range []bool{false, true} {
+		o := &older{hangs: hangs, open: map[string]bool{}}
+		rep := &report{}
+		olderUnits(rep, &wire{ReadWriteCloser: o, rep: rep})
+		contains(t, rep, "TP 2.0: 01, 03")
+		if len(o.open) != 0 {
+			t.Errorf("left open: %v", o.open)
+		}
+		for _, l := range o.lines { // only knocking and hanging up
+			if !strings.HasPrefix(l, "AT") && l != "" && l != "A8" && l != "0201000000000000" && !strings.HasPrefix(l[2:], "C00010000301") {
+				t.Errorf("sent %q", l)
+			}
+		}
+	}
 }

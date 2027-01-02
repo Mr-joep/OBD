@@ -102,7 +102,7 @@ var models = map[string]string{
 	"Volkswagen AW": "Polo", "Volkswagen 2K": "Caddy", "Volkswagen 3G": "Passat", "Volkswagen 5T": "Touran", "Volkswagen AD": "Tiguan",
 	"Audi 8V": "A3", "Audi GY": "A3", "Audi GA": "Q2", "Audi GB": "A1", "Audi F3": "Q3",
 	"Skoda NJ": "Fabia", "Skoda PJ": "Fabia", "Skoda 3V": "Superb", "Skoda 5E": "Octavia", "Skoda NX": "Octavia", "Skoda NU": "Karoq", "Skoda NS": "Kodiaq",
-	"SEAT / Cupra 5F": "Leon", "SEAT / Cupra KL": "Leon", "SEAT / Cupra KH": "Ateca",
+	"SEAT / Cupra 5F": "Leon", "SEAT / Cupra KL": "Leon", "SEAT / Cupra KH": "Ateca", "SEAT / Cupra AA": "Mii",
 }
 
 func describeCar(items []Item) Car {

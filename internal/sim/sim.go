@@ -379,8 +379,9 @@ func (e *ELM) Write(b []byte) (int, error) {
 }
 
 // poorly does what a real old copy did, one that calls itself v1.5: it hangs on
-// a request of 7 bytes, and breaks off every third long reply. After that it
-// finds no long replies any more until it is restarted.
+// a request of 7 bytes, and breaks off every third long reply and all very long
+// ones. After that it finds no long replies any more, and nothing of service 22,
+// until it is restarted.
 func (e *ELM) poorly(line, reply string) (string, bool) {
 	if line == "ATZ" {
 		e.stuck = false
@@ -391,11 +392,12 @@ func (e *ELM) poorly(line, reply string) (string, bool) {
 	if len(line) >= 14 {
 		return "", false
 	}
-	if i := strings.Index(reply, "\r1:"); i >= 0 {
-		if e.stuck {
-			return "NO DATA", true
-		}
-		if e.long++; e.long%3 == 0 {
+	i := strings.Index(reply, "\r1:")
+	if e.stuck && (i >= 0 || strings.HasPrefix(line, "22")) {
+		return "NO DATA", true
+	}
+	if i >= 0 {
+		if e.long++; e.long%3 == 0 || strings.Contains(reply, "\r5:") {
 			e.stuck = true
 			return reply[:i], true
 		}

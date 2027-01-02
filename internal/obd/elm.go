@@ -36,10 +36,16 @@ type ELM struct {
 	refusal  map[Unit]int // how many lines a control unit needs to refuse
 	log      []string     // the first lines with the adapter
 	useless  int          // restarts in a row that did not help
+	broken   bool         // a reply broke off and the adapter may be stuck: restart it first
+
+	heard   Unit // the control unit that answered a scan last
+	quiet   int  // questions in a row that it did not answer
+	revived int  // restarts in a row that did not make it answer
 }
 
-// maxLog is how many lines of the talk with the adapter are kept.
-const maxLog = 200
+// maxLog is how many lines of the talk with the adapter are kept. The search for
+// control units has to fit in it.
+const maxLog = 1000
 
 func (e *ELM) note(direction, line string) {
 	if len(e.log) < maxLog {
@@ -217,6 +223,12 @@ func (e *ELM) reach(u Unit) error {
 	if err := e.find(); err != nil {
 		return err
 	}
+	if e.broken {
+		e.broken = false
+		if err := e.restart(); err != nil {
+			return err
+		}
+	}
 	if u == (Unit{}) {
 		u = e.units[0]
 	}
@@ -227,12 +239,36 @@ func (e *ELM) reach(u Unit) error {
 // scan are refused, so it learns how many lines a refusal takes: the ELM327
 // then does not have to wait for more.
 func (e *ELM) ScanTo(u Unit, req []byte) ([]byte, error) {
-	var before error
 	if !AllowedInScan(req) {
 		return nil, ErrNotAllowed
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	m, err := e.scanOnce(u, req)
+	var refused Refused
+	switch {
+	case err == nil || errors.As(err, &refused):
+		e.heard, e.quiet = u, 0
+	case errors.Is(err, ErrNoAnswer) && u == e.heard:
+		// Did the control unit stop, or did the adapter get stuck?
+		if e.quiet++; e.quiet != tooQuiet || e.revived >= maxUseless {
+			break
+		}
+		e.broken = true
+		if m, err = e.scanOnce(u, req); err == nil || errors.As(err, &refused) {
+			e.quiet, e.revived = 0, 0
+		} else {
+			e.revived++
+		}
+	}
+	return m, err
+}
+
+// tooQuiet is after how many unanswered questions a scan restarts the adapter.
+const tooQuiet = 3
+
+func (e *ELM) scanOnce(u Unit, req []byte) ([]byte, error) {
+	var before error
 	if err := e.reach(u); err != nil {
 		return nil, err
 	}
@@ -578,6 +614,7 @@ func (e *ELM) askAgain(req []byte) ([]byte, error) {
 		return m, err
 	}
 	if e.useless >= maxUseless {
+		e.broken = true
 		return nil, errMissing
 	}
 	if err := e.restart(); err != nil {
@@ -586,6 +623,7 @@ func (e *ELM) askAgain(req []byte) ([]byte, error) {
 	m, err = e.askOnce(req, "")
 	if errors.Is(err, errMissing) || errors.Is(err, ErrNoAnswer) {
 		e.useless++
+		e.broken = true
 		return nil, errMissing
 	}
 	e.useless = 0

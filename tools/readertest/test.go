@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -306,6 +307,11 @@ func test(rep *report, bauds []int, open func(baud int) (io.ReadWriteCloser, err
 			progress("Long replies")
 			longReplies(rep, w, header)
 		}
+		if header == 3 {
+			progress("Other control units")
+			otherUnits(rep, w)
+			olderUnits(rep, w)
+		}
 	}
 	w.flush()
 	w.Close()
@@ -478,8 +484,110 @@ func longReplies(rep *report, w *wire, header int) {
 	}
 }
 
-// asApp does what the app does when it connects, and then reads every value
-// three times.
+// otherUnits looks for control units of the Volkswagen Group besides the
+// engine, without the commands for filters and flow control that the app uses.
+func otherUnits(rep *report, w *wire) {
+	rep.part("Other control units, UDS")
+	w.ask("ATZ", 4*time.Second)
+	// Some copies only wait properly after something has answered.
+	for _, c := range []string{"ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATSP6", "ATST64", "ATSH7DF", "0100", "ATCF000", "ATCM000"} {
+		w.ask(c, reply)
+	}
+	var found []string
+	for _, u := range []struct{ name, request, reply string }{{"dashboard", "714", "77E"}, {"brakes", "713", "77D"}, {"airbag", "715", "77F"},
+		{"steering", "712", "77C"}, {"gateway", "710", "77A"}, {"central electrics", "70E", "778"}, {"air conditioning", "746", "7B0"}} {
+		w.ask("ATSH"+u.request, setting)
+		r, _ := w.ask("3E00", reply)
+		for _, l := range r {
+			if strings.HasPrefix(strings.ReplaceAll(l, " ", ""), u.reply) {
+				found = append(found, u.name)
+				break
+			}
+		}
+	}
+	if len(found) == 0 {
+		found = []string{"none"}
+	}
+	rep.say("Other control units (Volkswagen Group), UDS: %s", strings.Join(found, ", "))
+}
+
+// channel reads the reply to a question for a TP 2.0 channel, such as
+// 20100D00003400701. to is where the control unit then
+// listens; 0 if it is there but does not want to.
+func channel(line string, unit int) (to int, ok bool) {
+	s := strings.ReplaceAll(strings.TrimSpace(line), " ", "")
+	if len(s) != 3+14 && len(s) != 3+16 || strings.Trim(s, hexDigits) != "" || !strings.EqualFold(s[:3], fmt.Sprintf("%03X", 0x200+unit)) {
+		return 0, false
+	}
+	b, err := hex.DecodeString(s[3:17])
+	switch {
+	case err != nil || b[1] < 0xD0 || b[1] > 0xD8:
+		return 0, false
+	case b[1] != 0xD0:
+		return 0, true
+	}
+	return int(b[5]&0x07)<<8 | int(b[4]), true
+}
+
+// olderUnits looks for control units that use TP 2.0, from before UDS. It only
+// asks each of them to open a channel, and closes it again. Nothing is asked
+// through the channel.
+func olderUnits(rep *report, w *wire) {
+	rep.part("Other control units, TP 2.0")
+	w.ask("ATZ", 4*time.Second)
+	for _, c := range []string{"ATE0", "ATL0", "ATS0", "ATH1", "ATCAF0", "ATSP6", "ATST64", "ATSH7DF"} {
+		w.ask(c, setting)
+	}
+	r, _ := w.ask("0201000000000000", reply)
+	if !strings.Contains(strings.ReplaceAll(strings.Join(r, " "), " ", ""), "4100") {
+		rep.say("Other control units (Volkswagen Group), TP 2.0: not tested, the reader cannot send messages as they are")
+		return
+	}
+	for _, c := range []string{"ATSH200", "ATCF200", "ATCM700", "ATST32"} {
+		w.ask(c, setting)
+	}
+	// A message of 7 bytes, or of 8 for readers that hang on 7.
+	fill := ""
+	if _, err := w.ask("01C00010000301", reply); err != nil {
+		fill = "00"
+		if _, err := w.ask("01C0001000030100", reply); err != nil {
+			rep.say("Other control units (Volkswagen Group), TP 2.0: not possible, the reader hangs on the question")
+			return
+		}
+	}
+	var found []string
+	hangs := 0
+	for unit := 1; unit <= 0x30 && hangs < 3; unit++ {
+		r, err := w.ask(fmt.Sprintf("%02XC00010000301%s", unit, fill), reply)
+		if err != nil {
+			hangs++
+			continue
+		}
+		for _, l := range r {
+			to, ok := channel(l, unit)
+			if !ok {
+				continue
+			}
+			found = append(found, fmt.Sprintf("%02X", unit))
+			if to != 0 { // hang up
+				w.ask(fmt.Sprintf("ATSH%03X", to), setting)
+				w.ask("A8", reply)
+				w.ask("ATSH200", setting)
+			}
+			break
+		}
+	}
+	if len(found) == 0 {
+		found = []string{"none"}
+	}
+	rep.say("Other control units (Volkswagen Group), TP 2.0: %s", strings.Join(found, ", "))
+	if hangs > 0 {
+		rep.say("TP 2.0: the reader hung %d times", hangs)
+	}
+}
+
+// asApp does what the app does when it connects, in slow mode, and then reads
+// every value and the faults.
 func asApp(rep *report, port io.ReadWriteCloser) {
 	l, err := obd.NewELM(port)
 	if err != nil {
@@ -488,6 +596,7 @@ func asApp(rep *report, port io.ReadWriteCloser) {
 	}
 	defer l.Close()
 	r := obd.NewReader(l)
+	r.SetSpeed(obd.Slow)
 	car, err := r.Detect()
 	if err != nil {
 		rep.say("App: cannot read the car (%v)", err)
@@ -509,17 +618,20 @@ func asApp(rep *report, port io.ReadWriteCloser) {
 	}
 	good, bad := 0, map[string]int{}
 	groups := r.Groups(ids)
-	for range 3 {
-		for _, g := range groups {
-			if _, err := r.Read(g); err != nil {
-				bad[err.Error()]++
-			} else {
-				good++
-			}
+	for _, g := range groups {
+		if _, err := r.Read(g); err != nil {
+			bad[err.Error()]++
+		} else {
+			good++
 		}
 	}
 	rep.say("App: reads the car (%s), %d values in %d questions", strings.TrimSpace(car.Maker+" "+car.Model), len(ids), len(groups))
-	rep.say("App: %d of %d questions good", good, 3*len(groups))
+	rep.say("App: %d of %d questions good", good, len(groups))
+	if f, err := r.Faults(func(string) {}); err != nil {
+		rep.say("App: faults: %v", err)
+	} else {
+		rep.say("App: control units without faults: %s; %d faults", strings.Join(f.Clean, ", "), len(f.Faults))
+	}
 	for e, n := range bad {
 		rep.say("App: %d times: %s", n, e)
 	}

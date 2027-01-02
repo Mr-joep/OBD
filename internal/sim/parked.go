@@ -3,6 +3,7 @@ package sim
 import (
 	"encoding/binary"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -29,8 +30,9 @@ func parked(running bool) func(car) network {
 			"22F190": "62F190" + text(ParkedVIN), "22F18C": "62F18C" + text(ParkedSerial), "22F17C": "62F17C" + text("BPD-A0114.09.1800274913"),
 			// Blocks that contain them somewhere in the middle.
 			"221234": "6212340102" + text(ParkedVIN) + "0304", "221300": "62130000" + text(ParkedSerial) + "00",
-			"3E00": "7E00",
-			"0142": "414230D4", "010C": "410C0000",
+			"3E00":   "7E00",
+			"22F15B": "62F15B" + strings.Repeat("00", 40), // longer than a poor reader can handle
+			"0142":   "414230D4", "010C": "410C0000",
 		}
 		if running {
 			engine["0142"] = "41423778"

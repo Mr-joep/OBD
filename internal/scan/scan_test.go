@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -25,7 +26,7 @@ func TestMain(m *testing.M) {
 	watchEvery = 50 * time.Millisecond
 	// Small ranges, with the places where the simulated cars have data.
 	usual = map[string][2][]ids{
-		"vag":   {{{0x1000, 0x1020}, {0x11B0, 0x1240}, {0x1300, 0x1302}}, {{0x0280, 0x0288}, {0x04A0, 0x04A3}, {0x0600, 0x0603}, {0x1000, 0x1002}, {0x2200, 0x2208}}},
+		"vag":   {{{0x1000, 0x1020}, {0x11B0, 0x1240}, {0xF15A, 0xF15C}, {0x1300, 0x1302}}, {{0x0280, 0x0288}, {0x04A0, 0x04A3}, {0x0600, 0x0603}, {0x1000, 0x1002}, {0x2200, 0x2208}}},
 		"psa":   {{{0xD400, 0xD440}}, {{0xD400, 0xD406}}},
 		"honda": {{{0x2000, 0x2003}}, {{0x200E, 0x2014}}},
 		"":      {{{0x0100, 0x0106}}, {{0x0100, 0x0106}}},
@@ -161,7 +162,7 @@ func TestParkedCar(t *testing.T) {
 			if x := f.of(EngineOff, "714").Answers; x["222203"][0] != "62220301E240" || x["220601"][0] != "62060100xxxxxxFF" {
 				t.Errorf("%v", x)
 			}
-			if len(f.Hidden) != 2 || (name == "elm") != (len(f.Log) > 100) {
+			if len(f.Hidden) != 3 || (name == "elm") != (len(f.Log) > 100) {
 				t.Errorf("%+v, %d log lines", f.Hidden, len(f.Log))
 			}
 			var file bytes.Buffer
@@ -464,5 +465,39 @@ func TestSpeed(t *testing.T) {
 	}
 	if v.requests != 10 || v.addresses != 30 {
 		t.Errorf("%v requests and %v addresses per second", v.requests, v.addresses)
+	}
+}
+
+// A scan through a cheap copy that gets stuck finds the same as through a good
+// one, except for the one reply that it can never handle.
+func TestPoorAdapter(t *testing.T) {
+	t.Parallel()
+	good, poor := &Scan{}, &Scan{}
+	port := sim.NewParkedELM(false)
+	port.Poor = true
+	o := options(Normal, EngineOff)
+	run(t, good, elm(t, sim.NewParkedELM(false)), o)
+	run(t, poor, elm(t, port), o)
+	a, _ := build(t, good)
+	b, text := build(t, poor)
+	checkPrivate(t, text)
+	if len(b.Units) != len(a.Units) || len(a.Units) < 5 {
+		t.Fatalf("%d control units, want %d", len(b.Units), len(a.Units))
+	}
+	compared := 0
+	for i, u := range a.Units {
+		if !reflect.DeepEqual(b.Units[i].Faults, u.Faults) || !reflect.DeepEqual(b.Units[i].Identity, u.Identity) {
+			t.Errorf("%s: %+v, want %+v", u.Request, b.Units[i], u)
+		}
+		x, y := a.of(EngineOff, u.Request).Answers, b.of(EngineOff, u.Request).Answers
+		compared += len(x)
+		for req := range x {
+			if _, ok := y[req]; ok == (req == "22F15B") {
+				t.Errorf("%s %s: answered %v", u.Request, req, ok)
+			}
+		}
+	}
+	if compared < 50 {
+		t.Errorf("only %d answers to compare", compared)
 	}
 }

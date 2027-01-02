@@ -203,6 +203,9 @@ func (r *Reader) detectPublic(c *Car, list []Value) error {
 		case errors.Is(err, ErrNoAnswer):
 			silent[v.in] = !answered[v.in]
 			continue
+		case errors.Is(err, errMissing):
+			answered[v.in] = true
+			continue
 		default:
 			return err
 		}

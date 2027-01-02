@@ -164,6 +164,10 @@ func (r *Reader) request(u Unit, mode byte, parts []part, complete bool) (map[ui
 	return got, err
 }
 
+// unanswered: nothing that can be used came back. One value less, but no reason
+// to give up on the car.
+func unanswered(err error) bool { return errors.Is(err, ErrNoAnswer) || errors.Is(err, errMissing) }
+
 // oneByOne asks the parts in requests of their own. What is refused or not
 // answered is left out, unless that is all of it.
 func (r *Reader) oneByOne(u Unit, mode byte, parts []part, complete bool) (map[uint16][]byte, error) {
@@ -172,7 +176,7 @@ func (r *Reader) oneByOne(u Unit, mode byte, parts []part, complete bool) (map[u
 	for _, p := range parts {
 		got, err := r.together(u, mode, []part{p}, complete)
 		var refused Refused
-		if err != nil && !errors.As(err, &refused) && !errors.Is(err, ErrNoAnswer) {
+		if err != nil && !errors.As(err, &refused) && !unanswered(err) {
 			return nil, err
 		}
 		if err != nil && !errors.As(problem, &refused) {
@@ -505,7 +509,7 @@ func (r *Reader) detectHonda(c *Car) error {
 		if _, asked := found[p.id]; !asked {
 			got, err := r.request(u, 0x22, v.parts, false)
 			var refused Refused
-			if err != nil && !errors.As(err, &refused) && !errors.Is(err, ErrNoAnswer) {
+			if err != nil && !errors.As(err, &refused) && !unanswered(err) {
 				return err
 			}
 			found[p.id] = got[p.id]
@@ -532,7 +536,7 @@ func (r *Reader) detectList(c *Car, list []Value) error {
 			// This car wants one question at a time.
 			for _, p := range ps {
 				one, err := r.request(u, 0x22, []part{p}, false)
-				if err != nil && !errors.As(err, &refused) && !errors.Is(err, ErrNoAnswer) {
+				if err != nil && !errors.As(err, &refused) && !unanswered(err) {
 					return err
 				}
 				for id, d := range one {
@@ -541,7 +545,7 @@ func (r *Reader) detectList(c *Car, list []Value) error {
 			}
 			return nil
 		}
-		if err != nil && !errors.As(err, &refused) {
+		if err != nil && !errors.As(err, &refused) && !errors.Is(err, errMissing) {
 			return err
 		}
 		if len(got) > 1 && !r.single.Load() {

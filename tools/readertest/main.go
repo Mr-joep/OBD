@@ -3,8 +3,8 @@
 //
 //	go build -o "$env:TEMP\OBD-reader-test.exe" ./tools/readertest
 //
-// It only reads: the questions to the car are the fixed ones below and those of
-// the app, which pass the same read-only list. The VIN is hidden in the file.
+// It only reads: the questions to the car are the fixed ones in test.go and those
+// of the app, which pass the same read-only list. The VIN is hidden in the file.
 package main
 
 import (
@@ -90,7 +90,7 @@ func run(keys *bufio.Reader) error {
 			return errors.New("nothing was chosen")
 		}
 	}
-	fmt.Println("\nTesting. This takes one to two minutes.")
+	fmt.Println("\nTesting. This takes about three minutes.")
 	rep := &report{}
 	rep.line("OBD reader test of %s, %s %s", time.Now().Format("2006-01-02 15:04"), about.Name, about.Version)
 	rep.line("Reader: %s", c.name)
