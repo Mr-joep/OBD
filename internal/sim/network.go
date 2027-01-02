@@ -44,10 +44,6 @@ func (n network) reach(id uint32) []unit {
 	return nil
 }
 
-func golf(c car) network {
-	return network{protocol: '6', units: []unit{{0x7E0, 0x7E8, c.reply}}}
-}
-
 func bytesOf(s string) []byte {
 	b, err := hex.DecodeString(strings.ReplaceAll(s, " ", ""))
 	if err != nil {

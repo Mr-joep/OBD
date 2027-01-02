@@ -24,7 +24,8 @@ func (c car) speed(t time.Time) byte {
 	return byte(60 + 40*math.Sin(t.Sub(c.start).Seconds()/8))
 }
 
-// reply returns the messages that the engine control unit sends back.
+// reply returns the messages of an invented engine control unit. Several of the
+// simulated cars use it for what their real one did not tell.
 func (c car) reply(req []byte) [][]byte {
 	now := time.Now()
 	ok := func(data ...byte) [][]byte {
@@ -121,7 +122,7 @@ type Bus struct {
 	Requests   func([]byte) // for tests; sees every request
 }
 
-// NewBus starts the car. When listening only, another tester is busy asking
+// NewBus is a Volkswagen Golf 7 that drives. When listening only, another tester is busy asking
 // for the engine speed.
 func NewBus(listenOnly bool) *Bus {
 	return newBus(golf, listenOnly)
@@ -295,6 +296,7 @@ type ELM struct {
 	BreakAt  string        // the connection breaks after this line, for tests
 }
 
+// NewELM is the same Golf behind an ELM327.
 func NewELM() *ELM { return &ELM{net: golf(car{time.Now()}), protocol: '0', echo: true} }
 
 // NewCivicELM is a Honda Civic Hybrid behind an ELM327.

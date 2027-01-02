@@ -100,8 +100,8 @@ func List() ([]Info, error) {
 		out = append(out, Info{"slcan:" + p.Name, p.Name + " as slcan CAN adapter", SLCAN})
 	}
 	out = append(out,
-		Info{simCAN, "Simulated car via SH-C31G", Candle},
-		Info{simELM, "Simulated car via ELM327", ELM327},
+		Info{simCAN, "Simulated Volkswagen Golf via SH-C31G", Candle},
+		Info{simELM, "Simulated Volkswagen Golf via ELM327", ELM327},
 		Info{simCivic, "Simulated Honda hybrid via ELM327", ELM327},
 		Info{simVivaro, "Simulated Opel diesel van via ELM327", ELM327},
 		Info{simKia, "Simulated Kia hybrid via ELM327", ELM327},

@@ -81,10 +81,13 @@ dialog h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .plot .cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--dim); pointer-events: none; }
 .plot .tip { position: absolute; top: 4px; padding: 2px 6px; font-size: 11px; white-space: nowrap; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; pointer-events: none; }
 .x { display: flex; justify-content: space-between; margin: 4px 0 0 44px; color: var(--dim); font-size: 11px; }
-#rate { color: var(--dim); margin-left: 8px; }
+#rate { display: inline-block; min-width: 27em; margin-left: 8px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #car-info { margin: 12px 0 0; font-weight: 600; }
 #values :is(td, th):nth-child(8) { width: 100%; color: var(--warn); white-space: normal; }
 #values :is(td, th):last-child { width: auto; padding-block: 0; }
+/* Room for the longest number, so that nothing moves while values change. */
+#values td:is(:nth-child(2), :nth-child(3), :nth-child(4)) { min-width: calc(10ch + 24px); }
+#values td:nth-child(7) { min-width: calc(6ch + 24px); }
 #values button { padding: 0 8px; line-height: 20px; background: none; border-color: transparent; color: var(--dim); }
 #values button:hover { color: var(--bad); border-color: var(--bad); }
 #car-note { margin: 4px 0 0; color: var(--warn); }

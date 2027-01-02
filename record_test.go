@@ -55,7 +55,7 @@ func TestRecording(t *testing.T) {
 			if err != nil || got != file {
 				t.Errorf("%q %v", got, err)
 			}
-			if n := size(".csv"); n != 1+2*5 {
+			if n := size(".csv"); n != 1+5 {
 				t.Errorf("%d lines", n)
 			}
 			raw := size(".log")
@@ -63,7 +63,7 @@ func TestRecording(t *testing.T) {
 				t.Errorf("%d raw messages", raw)
 			}
 			read(2) // still connected, no longer saved
-			if size(".csv") != 11 || size(".log") != raw {
+			if size(".csv") != 6 || size(".log") != raw {
 				t.Error("saved after the recording was stopped")
 			}
 			// A second recording gets its own file; disconnecting completes it.

@@ -10,7 +10,7 @@ const (
 // Version is the one being worked on; raise it after every release. A release
 // sets it while building:
 // -ldflags "-X canmon/internal/about.Version=1.2.3"
-var Version = "0.5.0-dev"
+var Version = "0.6.0-dev"
 
 // Where updates come from, and the public key that they must be signed with.
 // See internal/update. These are variables only so that a test build can use

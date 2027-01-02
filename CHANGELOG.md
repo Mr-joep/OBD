@@ -2,6 +2,12 @@
 
 Every release needs a part here, with the version as its title. The app and the website show this text, so write it for users.
 
+## 0.6.0
+
+- Recordings of live values are easier to read in Excel: every value now has its **own column**, with one row for each moment. Older recordings still open in the app
+- Numbers no longer have zeros at the end that mean nothing, on the screen and in recordings: 47.9 instead of 47.900000000000006
+- The table with live values stays still while the numbers change
+
 ## 0.5.0
 
 - **Look up codes** now also tells what many of the numbers of Volkswagen, Audi, Skoda, SEAT and Cupra mean, such as 2153 of the distance radar. The list will grow

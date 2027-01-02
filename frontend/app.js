@@ -411,10 +411,16 @@ function stopPolling() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const decimals = (unit) => (unit === "λ" || unit === "×" ? 3 : unit === "V" || unit === "bar" ? 2 : 1);
 const show = (v, unit) => {
   if (Number.isInteger(v)) return String(v);
-  const text = v.toFixed(unit === "λ" || unit === "×" ? 3 : unit === "V" || unit === "bar" ? 2 : 1);
-  return Number(text) === 0 ? text.replace("-", "") : text; // no "-0.00"
+  return String(Number(v.toFixed(decimals(unit))) + 0); // no zeros at the end, and no "-0"
+};
+// inColumn puts spaces where decimals are missing, so that the digits of a
+// changing value stay in their place in a table.
+const inColumn = (v, unit) => {
+  const text = show(v, unit), used = text.includes(".") ? text.length - text.indexOf(".") : 0;
+  return text + " ".repeat(decimals(unit) + 1 - used);
 };
 
 // Settings that survive a restart. Listen only is left out on purpose: it
@@ -678,7 +684,7 @@ function showReading(l, x, now) {
   const cells = l.tr.cells;
   l.low = Math.min(l.low, x);
   l.high = Math.max(l.high, x);
-  [x, l.low, l.high].forEach((y, n) => (cells[n + 1].textContent = show(y, l.v.unit)));
+  [x, l.low, l.high].forEach((y, n) => (cells[n + 1].textContent = inColumn(y, l.v.unit)));
   if (l.last) l.every = l.every ? l.every * 0.9 + (now - l.last) * 0.1 : now - l.last;
   l.last = now;
   cells[6].textContent = l.every ? Math.round(l.every) : "";

@@ -45,7 +45,7 @@ func TestBothLinks(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := obd.NewReader(l)
 			car, err := r.Detect()
-			if err != nil || car.Maker != "Volkswagen" || car.Engine != "Simulated engine" || car.Checked || !car.Grouping || len(car.Values) != 22 {
+			if err != nil || car.Maker != "Volkswagen" || car.Model != "Golf 7" || car.Year != 2018 || car.Engine != "R4 1.5l TFSI" || !car.Checked || car.Note != "" || !car.Grouping || len(car.Values) != 100 {
 				t.Fatalf("%+v, %v", car, err)
 			}
 			var ids []string
@@ -53,7 +53,7 @@ func TestBothLinks(t *testing.T) {
 				ids = append(ids, v.ID)
 			}
 			groups := r.Groups(ids)
-			if len(groups) != 5 { // 15 PIDs and 5 identifiers
+			if len(groups) != 40 { // those of the engine together, the others one by one
 				t.Errorf("%d groups: %q", len(groups), groups)
 			}
 			got := map[string]float64{}
@@ -69,8 +69,9 @@ func TestBothLinks(t *testing.T) {
 					got[x.ID] = x.Value
 				}
 			}
-			for id, want := range map[string]float64{"01:05": 90, "01:42": 14.2, "22:11BD": 95, "22:1010": 100, "22:10E2": -3, "boost-map": 0.39} {
-				if d := got[id] - want; len(got) != 22 || d > 0.051 || d < -0.051 {
+			for id, want := range map[string]float64{"01:05": 90, "01:42": 13.26, "01:6D": 169.4, "22:11BD": 95, "22:159F": 169.98, "22:10E2": 0,
+				"vag:outside": 7, "vag:battery-v": 13.2, "vag:cabin": 21.5, "vag:inspection-km-left": 22000} {
+				if d := got[id] - want; len(got) != 100 || d > 0.051 || d < -0.051 {
 					t.Errorf("%s = %v", id, got[id])
 				}
 			}
@@ -80,14 +81,21 @@ func TestBothLinks(t *testing.T) {
 			if x := got["boost"]; x < -0.02 || x > 1.21 {
 				t.Errorf("boost %v", x)
 			}
+			if x := got["vag:wheel-fl"]; x < 20 || x > 100 {
+				t.Errorf("wheel speed %v", x)
+			}
 			rep, err := r.Faults(func(string) {})
-			fs := rep.Faults
-			if err != nil || !reflect.DeepEqual(fs, []obd.Fault{{Unit: "Engine", Code: "P0300", Kind: "Stored"}, {Unit: "Engine", Code: "U0100", Kind: "Stored"}}) {
-				t.Errorf("%v %v", fs, err)
+			if err != nil || len(rep.Faults) != 2 || len(rep.Clean) != 13 || rep.KM != 123456 {
+				t.Fatalf("%+v %v", rep, err)
+			}
+			for i, want := range []obd.Fault{{Code: "9453073", When: "2026-05-02 17:40", KM: 122872}, {Code: "9456128", When: "2026-03-14 08:21", KM: 121987}} {
+				if x := rep.Faults[i]; x.Unit != "Instrument cluster (17)" || x.Kind != "Stored" || x.Code != want.Code || x.When != want.When || x.KM != want.KM {
+					t.Errorf("%+v", x)
+				}
 			}
 			info, err := obd.Identify(l)
-			want := []obd.Item{{"VIN", "WVWZZZSIMULATED00"}, {"Part number", "SIM906018"}, {"Software version", "0001"},
-				{"Hardware number", "SIM907309"}, {"Hardware version", "not available"}, {"System name", "Simulated engine"}, {"Calibration ID", "SIM-CALIBRATION"}}
+			want := []obd.Item{{"VIN", "WVWZZZAUZJW000000"}, {"Part number", "05E906018"}, {"Software version", "8018"},
+				{"Hardware number", "05E907309"}, {"Hardware version", "H22"}, {"System name", "R4 1.5l TFSI"}, {"Calibration ID", "05E906018   8018"}}
 			if err != nil || !reflect.DeepEqual(info, want) {
 				t.Errorf("%v %v", info, err)
 			}

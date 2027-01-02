@@ -213,8 +213,8 @@ function showBlock() {
       if (v[i] < lo) lo = v[i];
       if (v[i] > hi) hi = v[i];
     }
-    l.tr.cells[2].textContent = lo <= hi ? show(lo, l.v.unit) : "–";
-    l.tr.cells[3].textContent = lo <= hi ? show(hi, l.v.unit) : "–";
+    l.tr.cells[2].textContent = lo <= hi ? inColumn(lo, l.v.unit) : "–";
+    l.tr.cells[3].textContent = lo <= hi ? inColumn(hi, l.v.unit) : "–";
     const [a, b] = l.chart.el.querySelectorAll(".x span");
     a.textContent = blockLabel(replay.from);
     b.textContent = blockLabel(replay.to);
@@ -236,7 +236,7 @@ function showCursor() {
     const { t, v } = l.chart.data, i = before(t, replay.cursor) - 1;
     const known = i >= 0 && replay.cursor - t[i] <= GAP;
     const text = known ? show(v[i], l.v.unit) : "–";
-    l.tr.cells[1].textContent = text;
+    l.tr.cells[1].textContent = known ? inColumn(v[i], l.v.unit) : text;
     l.chart.q("h3 span").textContent = `${text} ${l.v.unit}`;
     const mark = l.chart.q(".at");
     mark.hidden = x < 0 || x > 1;

@@ -162,13 +162,14 @@ func span(path string, raw bool) (first, last time.Time) {
 			}
 			return time.Time{}
 		}
-		t, err := time.ParseInLocation("2006-01-02 15:04:05.000", strings.SplitN(line, ",", 2)[0], time.Local)
+		t, err := time.ParseInLocation(valueTime, strings.SplitN(line, ",", 2)[0], time.Local)
 		if err != nil {
 			return time.Time{}
 		}
 		return t
 	}
-	s := bufio.NewScanner(io.LimitReader(f, 4096))
+	const part = 65536 // the heading has all values in it, so it can be long
+	s := bufio.NewScanner(io.LimitReader(f, part))
 	for first.IsZero() && s.Scan() {
 		first = when(s.Text())
 	}
@@ -176,7 +177,7 @@ func span(path string, raw bool) (first, last time.Time) {
 	if err != nil {
 		return
 	}
-	b := make([]byte, min(size, 4096))
+	b := make([]byte, min(size, part))
 	if _, err := f.ReadAt(b, size-int64(len(b))); err != nil && err != io.EOF {
 		return
 	}

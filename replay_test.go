@@ -30,7 +30,8 @@ func TestReplayValues(t *testing.T) {
 		t.Errorf("clock set back: %v %v", all, err)
 	}
 
-	for _, bad := range []string{"", "a,b\n", "time,name,value,unit\n", "time,name,value,unit\nx,y,1,z\n", "time,name,value,unit\n2026-12-30 20:00:00.000,y\n"} {
+	for _, bad := range []string{"", "a,b\n", "time,name,value,unit\n", "time,name,value,unit\nx,y,1,z\n", "time,name,value,unit\n2026-12-30 20:00:00.000,y\n",
+		"time\n", "time,a [x]\n", "time,a [x]\n2026-12-30 20:00:00.000,\n", "time,a [x]\n2026-12-30 20:00:00.000,z\n", "time,a [x]\nz,1\n", "time,a [x]\n2026-12-30 20:00:00.000,1,2\n"} {
 		os.WriteFile(path, []byte(bad), 0o600)
 		if _, err := readValues(path); err == nil {
 			t.Errorf("accepted %q", bad)

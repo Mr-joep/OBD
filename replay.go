@@ -22,7 +22,9 @@ type series struct {
 // OpenValues reads a recording of live values. The window does the rest.
 func (a *App) OpenValues(path string) ([]*series, error) { return readValues(path) }
 
-// readValues reads a file made by valueLog.
+// readValues reads a file made by valueLog: a table with a column for each value,
+// or the older layout with a line for each value. A recording that was cut off
+// by a crash also has that layout.
 func readValues(path string) ([]*series, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -35,11 +37,30 @@ func readValues(path string) ([]*series, error) {
 	if err == nil && len(head) > 0 {
 		head[0] = strings.TrimPrefix(head[0], "\ufeff")
 	}
-	if err != nil || strings.Join(head, ",") != "time,name,value,unit" {
+	long := strings.Join(head, ",") == "time,name,value,unit"
+	if err != nil || len(head) < 2 || head[0] != "time" {
 		return nil, errors.New("this is not a CSV file with live values from this app")
 	}
 	var out []*series
 	byName := map[string]*series{}
+	add := func(t time.Time, name, unit, value string) error {
+		v, err := strconv.ParseFloat(value, 64)
+		if err != nil {
+			return err
+		}
+		s := byName[name]
+		if s == nil {
+			s = &series{Name: name, Unit: unit}
+			byName[name] = s
+			out = append(out, s)
+		}
+		ms := t.UnixMilli()
+		if n := len(s.Times); n > 0 && ms < s.Times[n-1] {
+			ms = s.Times[n-1] // the clock was set back during the recording
+		}
+		s.Times, s.Values = append(s.Times, ms), append(s.Values, v)
+		return nil
+	}
 	for {
 		x, err := r.Read()
 		if err == io.EOF {
@@ -49,25 +70,22 @@ func readValues(path string) ([]*series, error) {
 		if err != nil {
 			return nil, fmt.Errorf("line %d cannot be read: %w", line, err)
 		}
-		if len(x) != 4 {
+		if len(x) != len(head) {
 			return nil, fmt.Errorf("line %d is not complete", line)
 		}
-		t, e1 := time.ParseInLocation("2006-01-02 15:04:05.000", x[0], time.Local)
-		v, e2 := strconv.ParseFloat(x[2], 64)
-		if err := errors.Join(e1, e2); err != nil {
+		t, err := time.ParseInLocation(valueTime, x[0], time.Local)
+		if err == nil && long {
+			err = add(t, x[1], x[3], x[2])
+		}
+		for i := 1; i < len(x) && err == nil && !long; i++ {
+			if x[i] != "" { // not read in this round
+				name, unit := splitHeading(head[i])
+				err = add(t, name, unit, x[i])
+			}
+		}
+		if err != nil {
 			return nil, fmt.Errorf("line %d cannot be read: %w", line, err)
 		}
-		s := byName[x[1]]
-		if s == nil {
-			s = &series{Name: x[1], Unit: x[3]}
-			byName[x[1]] = s
-			out = append(out, s)
-		}
-		ms := t.UnixMilli()
-		if n := len(s.Times); n > 0 && ms < s.Times[n-1] {
-			ms = s.Times[n-1] // the clock was set back during the recording
-		}
-		s.Times, s.Values = append(s.Times, ms), append(s.Values, v)
 	}
 	if len(out) == 0 {
 		return nil, errors.New("this recording has no values in it")
