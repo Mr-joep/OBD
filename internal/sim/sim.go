@@ -291,6 +291,9 @@ type ELM struct {
 	raw      bool          // shows and sends CAN messages as they are
 	first    []byte        // of a request in two messages
 	Mute     bool          // stop answering, for tests
+	Poor     bool          // a cheap copy, see poorly; for tests
+	long     int           // replies, when Poor
+	stuck    bool          // when Poor
 	Delay    time.Duration // per question to the car
 	Lines    []string      // everything received, for tests
 	BreakAt  string        // the connection breaks after this line, for tests
@@ -364,8 +367,40 @@ func (e *ELM) Write(b []byte) (int, error) {
 		if !strings.HasPrefix(line, "AT") {
 			time.Sleep(e.Delay)
 		}
-		e.out = append(e.out, e.handle(line)+"\r\r>"...)
+		reply := e.handle(line)
+		if e.Poor {
+			var ok bool
+			if reply, ok = e.poorly(line, reply); !ok {
+				continue
+			}
+		}
+		e.out = append(e.out, reply+"\r\r>"...)
 	}
+}
+
+// poorly does what a real old copy did, one that calls itself v1.5: it hangs on
+// a request of 7 bytes, and breaks off every third long reply. After that it
+// finds no long replies any more until it is restarted.
+func (e *ELM) poorly(line, reply string) (string, bool) {
+	if line == "ATZ" {
+		e.stuck = false
+	}
+	if strings.HasPrefix(line, "AT") {
+		return reply, true
+	}
+	if len(line) >= 14 {
+		return "", false
+	}
+	if i := strings.Index(reply, "\r1:"); i >= 0 {
+		if e.stuck {
+			return "NO DATA", true
+		}
+		if e.long++; e.long%3 == 0 {
+			e.stuck = true
+			return reply[:i], true
+		}
+	}
+	return reply, true
 }
 
 func (e *ELM) handle(line string) string {

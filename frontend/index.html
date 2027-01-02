@@ -277,6 +277,8 @@
     <label>Device at startup <select id="set-device"></select></label>
     <label class="check"><input type="checkbox" id="set-autoConnect"> Connect when the app opens</label>
     <label>When the connection is lost <select id="set-reconnect"><option value="0">Do nothing</option><option value="2">Try again every 2 s</option><option value="5">Try again every 5 s</option><option value="10">Try again every 10 s</option><option value="30">Try again every 30 s</option><option value="60">Try again every minute</option></select></label>
+    <label>Reading speed <select id="set-speed"><option value="auto">Automatic</option><option value="slow">Slow: one value at a time</option><option value="fast">Fast: several values at once</option></select></label>
+    <p>Automatic is right for most readers. Slow helps when a cheap reader gives errors. Fast never switches to slow by itself. A change counts from the next time you connect.</p>
     <p>After reconnecting, live values continue. A recording continues in a new file.</p>
 
     <h2>After connecting</h2>

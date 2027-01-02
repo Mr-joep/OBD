@@ -218,8 +218,9 @@ func Identify(l Link) ([]Item, error) {
 	add := func(name string, req []byte, skip int) error {
 		r, err := l.Request(req)
 		var refused Refused
-		// Other makes may stay silent on service 22.
-		if errors.As(err, &refused) || req[0] == 0x22 && errors.Is(err, ErrNoAnswer) {
+		// Other makes may stay silent on service 22. A poor adapter may lose a
+		// part every time; short replies, such as most values, still work then.
+		if errors.As(err, &refused) || errors.Is(err, errMissing) || req[0] == 0x22 && errors.Is(err, ErrNoAnswer) {
 			out = append(out, Item{name, notAvailable})
 			return nil
 		}

@@ -35,6 +35,7 @@ type ELM struct {
 	lines    int          // in the last reply
 	refusal  map[Unit]int // how many lines a control unit needs to refuse
 	log      []string     // the first lines with the adapter
+	useless  int          // restarts in a row that did not help
 }
 
 // maxLog is how many lines of the talk with the adapter are kept.
@@ -201,7 +202,7 @@ func (e *ELM) RequestTo(u Unit, req []byte, size int) ([]byte, error) {
 		}
 		// "Please wait" also counts as a line, and some copies do not know
 		// the number at all. Then ask the slow way.
-		if m, err = e.ask(req, ""); err == nil {
+		if m, err = e.askWhole(req, err); err == nil {
 			if e.misses++; e.misses >= 5 {
 				e.noCount = true
 			}
@@ -226,6 +227,7 @@ func (e *ELM) reach(u Unit) error {
 // scan are refused, so it learns how many lines a refusal takes: the ELM327
 // then does not have to wait for more.
 func (e *ELM) ScanTo(u Unit, req []byte) ([]byte, error) {
+	var before error
 	if !AllowedInScan(req) {
 		return nil, ErrNotAllowed
 	}
@@ -241,8 +243,9 @@ func (e *ELM) ScanTo(u Unit, req []byte) ([]byte, error) {
 			return m, err
 		}
 		// A longer reply was cut off; ask again and wait for all of it.
+		before = err
 	}
-	m, err := e.ask(req, "")
+	m, err := e.askWhole(req, before)
 	if errors.Is(err, errMissing) { // the rest of a reply that was cut off
 		m, err = e.ask(req, "")
 	}
@@ -533,6 +536,9 @@ func (e *ELM) ask(req []byte, count string) ([]byte, error) {
 		return nil, err
 	}
 	m, err := e.askOnce(req, count)
+	if errors.Is(err, errMissing) && count == "" && !changes {
+		m, err = e.askAgain(req)
+	}
 	if err != errPleaseWait {
 		return m, err
 	}
@@ -547,6 +553,68 @@ func (e *ELM) ask(req []byte, count string) ([]byte, error) {
 		err = ErrNoAnswer
 	}
 	return m, err
+}
+
+// askWhole asks without a number of lines, after that gave the error before. If
+// there was a reply then and now there is none, the adapter is stuck.
+func (e *ELM) askWhole(req []byte, before error) ([]byte, error) {
+	m, err := e.ask(req, "")
+	if errors.Is(before, errMissing) && errors.Is(err, ErrNoAnswer) {
+		if m, err = e.askAgain(req); err == errPleaseWait {
+			err = ErrNoAnswer
+		}
+	}
+	return m, err
+}
+
+// maxUseless is after how many restarts that did not help we stop trying.
+const maxUseless = 2
+
+// askAgain repeats a question of which the reply broke off. Some copies of the
+// ELM327 then find nothing any more until they are restarted.
+func (e *ELM) askAgain(req []byte) ([]byte, error) {
+	m, err := e.askOnce(req, "")
+	if !errors.Is(err, errMissing) && !errors.Is(err, ErrNoAnswer) {
+		return m, err
+	}
+	if e.useless >= maxUseless {
+		return nil, errMissing
+	}
+	if err := e.restart(); err != nil {
+		return nil, err
+	}
+	m, err = e.askOnce(req, "")
+	if errors.Is(err, errMissing) || errors.Is(err, ErrNoAnswer) {
+		e.useless++
+		return nil, errMissing
+	}
+	e.useless = 0
+	return m, err
+}
+
+// restart sets up the adapter again, for the same car and control unit.
+func (e *ELM) restart() error {
+	u, patient := e.current, e.patient
+	e.current, e.flow, e.patient = Unit{}, 0, false
+	if err := e.setup(); err != nil {
+		return err
+	}
+	if e.protocol != 0 && e.protocol != '6' {
+		if err := e.must("ATSP" + string(e.protocol)); err != nil {
+			return err
+		}
+	}
+	if u.Extended {
+		if _, err := e.command("ATCP18", 2*time.Second); err != nil {
+			return err
+		}
+	}
+	if u != (Unit{}) {
+		if err := e.use(u); err != nil {
+			return err
+		}
+	}
+	return e.setPatient(patient)
 }
 
 // setPatient chooses between about a second, and the normal wait.

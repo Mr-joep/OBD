@@ -398,3 +398,98 @@ func TestOnlyReadInScan(t *testing.T) {
 		t.Error("the list for normal use has become longer")
 	}
 }
+
+// A cheap copy that hangs on long requests and loses parts of long replies
+// still reads everything, one by one.
+func TestPoorELM(t *testing.T) {
+	t.Parallel()
+	for name, port := range map[string]*sim.ELM{"Volkswagen": sim.NewELM(), "Honda": sim.NewCivicELM()} {
+		port.Poor = true
+		l, err := obd.NewELM(port)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		r := obd.NewReader(l)
+		car, err := r.Detect()
+		if err != nil || car.Maker != name || car.Grouping || len(car.Values) < 20 || name == "Volkswagen" && len(car.Values) != 100 {
+			t.Fatalf("%s: %+v %v", name, car, err)
+		}
+		var ids []string
+		for _, v := range car.Values {
+			ids = append(ids, v.ID)
+		}
+		for range 2 {
+			for _, g := range r.Groups(ids) {
+				rs, err := r.Read(g)
+				if err != nil {
+					t.Fatalf("%s %q: %v", name, g, err)
+				}
+				for _, x := range rs {
+					if x.Error != "" {
+						t.Errorf("%s %s: %s", name, x.Name, x.Error)
+					}
+				}
+			}
+		}
+		rep, err := r.Faults(func(string) {})
+		if err != nil || name == "Volkswagen" && (len(rep.Faults) != 2 || len(rep.Clean) != 13) {
+			t.Errorf("%s: %+v %v", name, rep, err)
+		}
+		hung := 0
+		for _, line := range port.Lines {
+			if !strings.HasPrefix(line, "AT") && len(line) >= 14 {
+				hung++
+			}
+		}
+		if hung != 1 {
+			t.Errorf("%s: %d requests that it hangs on", name, hung)
+		}
+	}
+}
+
+func TestSpeed(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		speed      obd.Speed
+		poor       bool
+		want       string // part of the error
+		grouping   bool
+		mostInLine int // digits of a request
+	}{
+		{obd.Automatic, false, "", true, 14}, {"", false, "", true, 14}, {obd.Fast, false, "", true, 14},
+		{obd.Slow, false, "", false, 7}, {obd.Slow, true, "", false, 7}, {obd.Fast, true, "Reading speed", false, 14},
+	} {
+		port := sim.NewELM()
+		port.Poor = c.poor
+		l, err := obd.NewELM(port)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		r := obd.NewReader(l)
+		r.SetSpeed(c.speed)
+		car, err := r.Detect()
+		if c.want != "" {
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%+v: %v", c, err)
+			}
+			continue
+		}
+		if err != nil || car.Grouping != c.grouping || len(car.Values) != 100 {
+			t.Errorf("%+v: grouping %v, %d values, %v", c, car.Grouping, len(car.Values), err)
+		}
+		if _, err := r.Read([]string{"boost"}); err != nil { // of two parts
+			t.Errorf("%+v: %v", c, err)
+		}
+		most := 0
+		for _, line := range port.Lines {
+			if !strings.HasPrefix(line, "AT") {
+				most = max(most, len(line))
+			}
+		}
+		if most < c.mostInLine || most > c.mostInLine+1 { // and the number of lines
+			t.Errorf("%+v: the longest request has %d digits", c, most)
+		}
+	}
+}

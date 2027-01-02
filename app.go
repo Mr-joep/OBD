@@ -39,6 +39,8 @@ type App struct {
 	scan     *scan.Scan         // nil until the first one
 	stopScan context.CancelFunc // pauses the round that runs
 
+	speed obd.Speed // for the next connection, under mu
+
 	scanKind    string // the adapter that was used last, under mu
 	scanBitrate int
 
@@ -99,6 +101,14 @@ func create(dir, name string) (*os.File, error) {
 	return os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 }
 
+// SetSpeed chooses how many values are asked at once: "auto", "slow" or "fast".
+// It counts from the next connection.
+func (a *App) SetSpeed(s string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.speed = obd.Speed(s)
+}
+
 // StartLive connects to an adapter. Saving starts with StartRecording.
 func (a *App) StartLive(id string, bitrate int, listenOnly bool) (Started, error) {
 	a.mu.Lock()
@@ -125,6 +135,7 @@ func (a *App) StartLive(id string, bitrate int, listenOnly bool) (Started, error
 	}
 	if c.link != nil {
 		c.reader = obd.NewReader(c.link)
+		c.reader.SetSpeed(a.speed)
 	}
 	a.cur = c
 	return s, nil

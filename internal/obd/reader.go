@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -19,6 +20,10 @@ const (
 type Reader struct {
 	link       Link
 	pids, dids int // most per request in this car
+
+	detecting atomic.Bool
+	single    atomic.Bool // one question at a time, chosen or because the adapter hangs on more
+	speed     Speed
 
 	mu    sync.Mutex
 	vin   string
@@ -38,6 +43,24 @@ type Reader struct {
 type namedUnit struct {
 	Unit
 	name, calibration string
+}
+
+// Speed is how many values are asked at once.
+type Speed string
+
+const (
+	Automatic Speed = "auto" // several, unless the adapter hangs on that
+	Slow      Speed = "slow" // one
+	Fast      Speed = "fast" // several, if the car can do that
+)
+
+var errTooFast = errors.New("this reader does not answer when several values are asked at once; choose Automatic or Slow in Settings, at Reading speed, and connect again")
+
+// SetSpeed must be called before the reader is used. Anything unknown counts as
+// Automatic.
+func (r *Reader) SetSpeed(s Speed) {
+	r.speed = s
+	r.single.Store(s == Slow)
 }
 
 func NewReader(l Link) *Reader { return &Reader{link: l, pids: 1, dids: 1} }
@@ -124,6 +147,48 @@ func idSize(mode byte) int {
 
 // request asks for parts and returns the data of those that were answered.
 func (r *Reader) request(u Unit, mode byte, parts []part, complete bool) (map[uint16][]byte, error) {
+	if len(parts) > 1 && r.single.Load() {
+		return r.oneByOne(u, mode, parts, complete)
+	}
+	got, err := r.together(u, mode, parts, complete)
+	// Some copies of the ELM327 say nothing at all to a long request. Find out
+	// while connecting; later it is only a hitch.
+	if len(parts) > 1 && errors.Is(err, errTimeout) && !errors.Is(err, ErrLost) && r.detecting.Load() {
+		if r.speed == Fast {
+			return nil, errTooFast
+		}
+		if got, err = r.oneByOne(u, mode, parts, complete); !errors.Is(err, errTimeout) && !errors.Is(err, ErrLost) {
+			r.single.Store(true)
+		}
+	}
+	return got, err
+}
+
+// oneByOne asks the parts in requests of their own. What is refused or not
+// answered is left out, unless that is all of it.
+func (r *Reader) oneByOne(u Unit, mode byte, parts []part, complete bool) (map[uint16][]byte, error) {
+	out := map[uint16][]byte{}
+	var problem error
+	for _, p := range parts {
+		got, err := r.together(u, mode, []part{p}, complete)
+		var refused Refused
+		if err != nil && !errors.As(err, &refused) && !errors.Is(err, ErrNoAnswer) {
+			return nil, err
+		}
+		if err != nil && !errors.As(problem, &refused) {
+			problem = err // a refusal says more than silence
+		}
+		for id, d := range got {
+			out[id] = d
+		}
+	}
+	if len(out) == 0 && problem != nil {
+		return nil, problem
+	}
+	return out, nil
+}
+
+func (r *Reader) together(u Unit, mode byte, parts []part, complete bool) (map[uint16][]byte, error) {
 	req := []byte{mode}
 	size := 1
 	for _, p := range parts {
@@ -358,6 +423,8 @@ func (r *Reader) supported() (map[uint16]bool, error) {
 
 // Detect finds out which car this is and which values it offers.
 func (r *Reader) Detect() (Car, error) {
+	r.detecting.Store(true)
+	defer r.detecting.Store(false)
 	have, err := r.supported()
 	if err != nil {
 		return Car{}, err
@@ -401,10 +468,10 @@ func (r *Reader) Detect() (Car, error) {
 		}
 	}
 	r.pids, r.dids = 1, 1
-	if len(test) > 1 {
-		if got, err := r.request(Unit{}, 0x01, test, false); err == nil && len(got) == len(test) {
+	if len(test) > 1 && !r.single.Load() {
+		if got, err := r.request(Unit{}, 0x01, test, false); err == nil && len(got) == len(test) && !r.single.Load() {
 			r.pids = maxPIDs
-		} else if errors.Is(err, ErrLost) {
+		} else if errors.Is(err, ErrLost) || errors.Is(err, errTooFast) {
 			return Car{}, err
 		}
 	}
@@ -477,7 +544,7 @@ func (r *Reader) detectList(c *Car, list []Value) error {
 		if err != nil && !errors.As(err, &refused) {
 			return err
 		}
-		if len(got) > 1 {
+		if len(got) > 1 && !r.single.Load() {
 			r.dids = maxDIDs
 		}
 		for id, d := range got {

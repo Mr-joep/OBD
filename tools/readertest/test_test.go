@@ -76,7 +76,7 @@ func TestPoorReader(t *testing.T) {
 	t.Parallel()
 	rep := result(t, func() io.ReadWriteCloser { return &poor{ELM: sim.NewELM()} })
 	contains(t, rep, "Short replies: 10 of 10", "as the app does: 0 of 4 good (stops after 13 of 20 bytes)",
-		"App: cannot read the car (part of the reply is missing)", "value 01:0C: works")
+		"App: reads the car")
 }
 
 func TestOtherCars(t *testing.T) {

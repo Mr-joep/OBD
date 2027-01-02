@@ -7,6 +7,8 @@ Every release needs a part here, with the version as its title. The app and the 
 - Recordings of live values are easier to read in Excel: every value now has its **own column**, with one row for each moment. Older recordings still open in the app
 - Numbers no longer have zeros at the end that mean nothing, on the screen and in recordings: 47.9 instead of 47.900000000000006
 - The table with live values stays still while the numbers change
+- Works with more **cheap copies of the ELM327**: some hang when the app asks for several values at once, or lose part of a long reply ("part of the reply is missing"). The app now notices this and asks in another way. Connecting then takes longer
+- New in Settings: **Reading speed**, to always read slowly or always fast instead of letting the app choose
 
 ## 0.5.0
 

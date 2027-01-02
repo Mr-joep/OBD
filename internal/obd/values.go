@@ -137,7 +137,8 @@ var values = []Value{
 	std(0x07, 1, "Long-term fuel trim", "%", fuel, trim),
 	std(0x08, 1, "Short-term fuel trim, bank 2", "%", fuel, trim),
 	std(0x09, 1, "Long-term fuel trim, bank 2", "%", fuel, trim),
-	std(0x56, 2, "Long-term trim, sensor after catalyst", "%", fuel, trim),
+	// The standard has a second byte, for bank 3, but a Golf 7 leaves it out.
+	std(0x56, 1, "Long-term trim, sensor after catalyst", "%", fuel, trim),
 	std(0x34, 4, "Measured lambda", "λ", fuel, lambda),
 	std(0x44, 2, "Requested lambda", "λ", fuel, lambda),
 	std(0x15, 2, "Oxygen sensor after catalyst", "V", fuel, times(0.005, a)),

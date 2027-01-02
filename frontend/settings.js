@@ -10,6 +10,7 @@ const DEFAULTS = {
   autoLive: false,
   autoRecord: false,
   reconnect: 5, // seconds between attempts; 0 is off
+  speed: "auto", // or "slow" or "fast": how many values are asked at once
   folder: "", // "" is the standard folder
   awake: true,
   graphSeconds: 60,
@@ -39,8 +40,8 @@ function applySettings() {
 }
 
 // Simple settings: the ID of the control is "set-" plus the name.
-for (const key of ["language", "reconnect", "graphSeconds", "textSize"]) {
-  $("set-" + key).onchange = (e) => set(key, key === "language" ? e.target.value : Number(e.target.value));
+for (const key of ["language", "speed", "reconnect", "graphSeconds", "textSize"]) {
+  $("set-" + key).onchange = (e) => set(key, ["language", "speed"].includes(key) ? e.target.value : Number(e.target.value));
 }
 for (const key of ["autoConnect", "autoLive", "autoRecord", "awake", "checkUpdates"]) {
   $("set-" + key).onchange = (e) => set(key, e.target.checked);
@@ -65,7 +66,7 @@ $("set-device").onchange = (e) => {
 };
 
 function showSettings() {
-  for (const key of ["language", "reconnect", "graphSeconds", "textSize"]) $("set-" + key).value = settings[key];
+  for (const key of ["language", "speed", "reconnect", "graphSeconds", "textSize"]) $("set-" + key).value = settings[key];
   for (const key of ["autoConnect", "autoLive", "autoRecord", "awake", "devMode", "checkUpdates"]) $("set-" + key).checked = settings[key];
   $("set-shop").value = shopNumber();
   const option = (id, name, text = name) => {
@@ -191,7 +192,10 @@ function planAttempt() {
 function connect() {
   const s = selected();
   if (!s) return Promise.resolve("No device found");
-  return begin(() => api().StartLive(s.id, Number($("bitrate").value), $("listen").checked), `Connected: ${s.name}.`);
+  return begin(async () => {
+    await api().SetSpeed(settings.speed);
+    return api().StartLive(s.id, Number($("bitrate").value), $("listen").checked);
+  }, `Connected: ${s.name}.`);
 }
 
 // afterConnect does what the settings ask for.
